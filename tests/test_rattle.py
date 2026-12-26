@@ -94,7 +94,7 @@ def test_counter_spam_does_not_pay_novel_state_reward() -> None:
         _, _, rew2, _, info2 = _click_by_label(env, "Add to Cart")
         _, _, rew3, _, info3 = _click_by_label(env, "Add to Cart")
 
-        assert info1.new_state is True and rew1 > 0.5
+        assert info1.new_state is True and rew1 > 0.2
         assert info2.new_state is False and rew2 < 0.0
         assert info3.new_state is False and rew3 < 0.0
         assert not info2.new_failures  # not falsely flagged as a dead control

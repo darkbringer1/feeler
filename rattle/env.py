@@ -548,15 +548,15 @@ class PlaywrightUIEnv:
             st.changes += 1
         self._last_action_changed = dom_changed
 
-        # Compute purely browser-derived rewards.
+        # Compute purely browser-derived rewards (weighted toward real failure discovery over benign state flipping).
         reward = -0.04
 
         new_state = next_screen_sig not in self._visited_states
         self._visited_states[next_screen_sig] = self._visited_states.get(next_screen_sig, 0) + 1
         if new_state:
-            reward += 1.0
-        elif was_never_clicked and dom_changed:
             reward += 0.35
+        elif was_never_clicked and dom_changed:
+            reward += 0.15
 
         new_failures: list[str] = []
         new_raw_failures: list[str] = []
@@ -567,8 +567,8 @@ class PlaywrightUIEnv:
                 new_raw_failures.append(
                     self._step_raw_failures[idx_f] if idx_f < len(self._step_raw_failures) else f
                 )
-                # Real runtime crashes / 5xx / console errors get highest reward; dead controls get a meaningful bonus too.
-                reward += 1.8 if f.startswith("dead:") else 3.0
+                # Real runtime crashes / 5xx / console errors dominate reward; dead controls earn a smaller bonus.
+                reward += 2.2 if f.startswith("dead:") else 5.0
 
         if not dom_changed and not new_failures:
             reward -= 0.20

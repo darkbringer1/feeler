@@ -14,7 +14,7 @@ train:
 	uv run python -m rattle.train --app shop --episodes 200 --steps 60 --save checkpoints/rattle_ppo.pt
 
 train-proc:
-	uv run python -m rattle.train --app procedural --episodes 500 --steps 60 --batch-episodes 10 --save checkpoints/rattle_proc_ppo.pt
+	uv run python -m rattle.train --app procedural --episodes 600 --steps 60 --batch-episodes 10 --save checkpoints/rattle_proc_ppo.pt
 
 eval:
 	uv run python -m rattle.eval --app all --checkpoint checkpoints/rattle_proc_ppo.pt --episodes 10 --steps 60
