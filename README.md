@@ -194,6 +194,9 @@ rattle/
 ├── tests/
 │   ├── test_rattle.py  # 14 web + policy + scan unit/integration tests
 │   └── test_macos.py   # 3 live macOS AXUIElement + SwiftUI SIGTRAP crash tests
+├── docs/
+│   ├── findings.md     # Field findings across 4-app suite, drawDB, LedgerMac & Glean
+│   └── assets/         # Generated SVG charts for README
 └── scripts/
     └── make_charts.py  # Generates docs/assets/*.svg from logged runs
 ```
