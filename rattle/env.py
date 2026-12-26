@@ -234,15 +234,17 @@ class PlaywrightUIEnv:
         apps_dir: Path | None = None,
         max_steps: int = 60,
         max_elements: int = MAX_ELEMENTS,
+        seed: int = 0,
     ) -> None:
         self.app_name = app_name
         self.apps_dir = apps_dir or (Path(__file__).resolve().parent.parent / "apps")
         self.max_steps = max_steps
         self.max_elements = max_elements
+        self._proc_seed = seed
 
         self._server = LocalAppServer(self.apps_dir)
         self._server.start()
-        self._url = self._server.url_for(app_name)
+        self._url = self._server.url_for(app_name, proc_seed=self._proc_seed)
 
         self._pw: Playwright = sync_playwright().start()
         self._browser: Browser = self._launch_browser()
@@ -260,6 +262,7 @@ class PlaywrightUIEnv:
         self._seen_elem_sigs: set[str] = set()
         self._prev_elem_sigs: set[str] = set()
         self._discovered_failures: set[str] = set()
+        self._recent_screens: list[str] = []
         self._last_action_changed = False
         self._current_snapshot: dict[str, Any] = {}
         self._current_elements: list[dict[str, Any]] = []
@@ -372,9 +375,14 @@ class PlaywrightUIEnv:
         self._seen_elem_sigs.clear()
         self._prev_elem_sigs.clear()
         self._discovered_failures.clear()
+        self._recent_screens.clear()
         self._last_action_changed = False
         self._step_failures.clear()
         self._step_http_requests = 0
+
+        if self.app_name == "procedural":
+            self._proc_seed += 1
+            self._url = self._server.url_for("procedural", proc_seed=self._proc_seed)
 
         self._page.goto(self._url, wait_until="domcontentloaded")
         return self._observe()
@@ -463,6 +471,13 @@ class PlaywrightUIEnv:
 
         if not dom_changed and not new_failures:
             reward -= 0.20
+        elif not new_state and not new_failures and next_screen_sig in self._recent_screens[-3:]:
+            # Discourage A <-> B screen ping-pong loops.
+            reward -= 0.12
+
+        self._recent_screens.append(next_screen_sig)
+        if len(self._recent_screens) > 6:
+            self._recent_screens.pop(0)
 
         obs, mask = self._observe()
         done = self._step_idx >= self.max_steps or not bool(mask.any())

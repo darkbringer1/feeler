@@ -56,7 +56,7 @@ def train(
     policy = CandidateScorerPolicy(feature_dim=FEATURE_DIM).to(device)
     optimizer = torch.optim.Adam(policy.parameters(), lr=lr)
 
-    env = PlaywrightUIEnv(app_name=app_name, max_steps=steps_per_episode)
+    env = PlaywrightUIEnv(app_name=app_name, max_steps=steps_per_episode, seed=seed * 1000)
     save_path.parent.mkdir(parents=True, exist_ok=True)
 
     param_count = sum(p.numel() for p in policy.parameters())

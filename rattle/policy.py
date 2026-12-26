@@ -70,13 +70,21 @@ class CandidateScorerPolicy(nn.Module):
 
     @torch.no_grad()
     def act(
-        self, obs: torch.Tensor, mask: torch.Tensor, deterministic: bool = False
+        self,
+        obs: torch.Tensor,
+        mask: torch.Tensor,
+        deterministic: bool = False,
+        temperature: float = 1.0,
     ) -> tuple[int, float, float]:
         logits, values = self.forward(obs.unsqueeze(0), mask.unsqueeze(0))
-        dist = Categorical(logits=logits.squeeze(0))
+        row_logits = logits.squeeze(0)
         if deterministic:
-            action = int(logits.squeeze(0).argmax().item())
+            action = int(row_logits.argmax().item())
+            dist = Categorical(logits=row_logits)
         else:
+            scaled = row_logits / max(temperature, 1e-4)
+            scaled = scaled.masked_fill(~mask, -1e9)
+            dist = Categorical(logits=scaled)
             action = int(dist.sample().item())
         log_prob = float(dist.log_prob(torch.tensor(action, device=obs.device)).item())
         value = float(values.squeeze(0).item())

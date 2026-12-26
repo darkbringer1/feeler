@@ -44,9 +44,16 @@ def _make_least_clicked_agent(rng: np.random.Generator) -> Callable[[PlaywrightU
     return act
 
 
-def _make_ppo_agent(policy: CandidateScorerPolicy, deterministic: bool = False) -> Callable[[PlaywrightUIEnv, np.ndarray, np.ndarray], int]:
+def _make_ppo_agent(
+    policy: CandidateScorerPolicy, deterministic: bool = False, temperature: float = 1.0
+) -> Callable[[PlaywrightUIEnv, np.ndarray, np.ndarray], int]:
     def act(env: PlaywrightUIEnv, obs: np.ndarray, mask: np.ndarray) -> int:
-        action, _, _ = policy.act(torch.from_numpy(obs), torch.from_numpy(mask), deterministic=deterministic)
+        action, _, _ = policy.act(
+            torch.from_numpy(obs),
+            torch.from_numpy(mask),
+            deterministic=deterministic,
+            temperature=temperature,
+        )
         return action
 
     return act
@@ -143,7 +150,11 @@ def main() -> None:
         if policy is not None:
             torch.manual_seed(args.seed)
             summaries.append(
-                evaluate_agent("Rattle PPO (stoch)", _make_ppo_agent(policy, deterministic=False), app, args.episodes, args.steps)
+                evaluate_agent("Rattle PPO (t=1.0)", _make_ppo_agent(policy, temperature=1.0), app, args.episodes, args.steps)
+            )
+            torch.manual_seed(args.seed)
+            summaries.append(
+                evaluate_agent("Rattle PPO (t=0.4)", _make_ppo_agent(policy, temperature=0.4), app, args.episodes, args.steps)
             )
             summaries.append(
                 evaluate_agent("Rattle PPO (greedy)", _make_ppo_agent(policy, deterministic=True), app, args.episodes, args.steps)
