@@ -8,18 +8,25 @@ v0 uses Playwright headless Chromium for fast iteration on Apple Silicon, with a
 
 ```bash
 make setup
-make train-proc   # train on 300 domain-randomized procedural SPAs
-make eval         # zero-shot benchmark on unseen apps/shop.html and apps/tasks.html
+make test         # 13 unit + Playwright integration tests
+make train-proc   # train on 500 domain-randomized procedural SPAs
+make eval         # zero-shot benchmark on 4 unseen apps (28 seeded bugs)
 ```
 
-## Latest zero-shot benchmark (204 KB PPO trained only on procedural apps)
+## Zero-shot benchmark (4 unseen apps, 28 total seeded bugs, 10 eps × 60 steps each)
 
-| Unseen App | Agent | Reward | States | Bugs / ep | Wasted % | Unique Bugs (union) |
-| --- | --- | ---: | ---: | ---: | ---: | --- |
-| `shop` (8 bugs) | Random Monkey | 23.43 | 21.4 | 2.00 | 23.7% | 5 / 8 |
-| `shop` (8 bugs) | Least-Clicked | 45.22 | 31.9 | 4.50 | 10.0% | 8 / 8 |
-| `shop` (8 bugs) | Rattle PPO (greedy) | **47.77** | 34.0 | **5.00** | **3.3%** | 5 / 8 every run |
-| `shop` (8 bugs) | Rattle PPO (t=1.0) | 45.38 | **34.4** | 4.00 | 7.3% | **8 / 8** |
-| `tasks` (6 bugs) | Random Monkey | 23.37 | 20.2 | 2.40 | 27.3% | 5 / 6 |
-| `tasks` (6 bugs) | Least-Clicked | 37.65 | 25.9 | **4.50** | 11.5% | 5 / 6 |
-| `tasks` (6 bugs) | Rattle PPO (t=1.0) | 36.88 | **28.8** | 3.30 | **9.0%** | **6 / 6** |
+Trained **only** on 500 procedurally generated apps (`checkpoints/rattle_proc_ppo.pt`, 204.7 KB) — zero exposure to `shop`, `tasks`, `crm`, or `banking`.
+
+| Agent | Mean Reward | Mean States | Bugs / ep | Total Unique Bugs | Steps → 3 Bugs | Wasted % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Random Monkey | 22.53 | 19.3 | 2.27 | 23 / 28 | 52.1 | 24.4% |
+| Least-Clicked | 38.98 | 28.1 | **4.43** | 24 / 28 | **29.5** | 18.4% |
+| **Rattle PPO (t=1.0)** | **42.19** | **31.0** | 3.90 | **26 / 28** | 36.3 | 10.2% |
+| Rattle PPO (t=0.5) | 41.19 | 30.8 | 3.50 | 24 / 28 | 37.6 | **8.2%** |
+| Rattle PPO (greedy) | 41.03 | 30.8 | 3.50 | 14 / 28 | 34.8 | 10.0% |
+
+Per-app highlights:
+- `shop` (8 bugs): PPO wasted `2.5%` vs `Least-Clicked` `17.5%` and found `negative_qty_invariant` (missed by both baselines).
+- `tasks` (6 bugs): PPO was the only agent to hit `6/6` (including 4-step `modal_urgent_crash`, missed by `Least-Clicked`).
+- `crm` (7 bugs): PPO hit `6/7` including the 5-step `wizard_step3_crash` (`Least-Clicked` missed it, `5/7`) and reached 3 bugs faster (`19.0–21.6` vs `23.6` steps).
+- `banking` (7 bugs): PPO reached 3 bugs in `16.0–22.1` steps vs `Least-Clicked` `26.4` and `Random` `49.9`.

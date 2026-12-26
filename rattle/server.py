@@ -24,7 +24,11 @@ class _AppHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path.startswith("/api/export") or self.path.startswith("/api/proc_err"):
+        if (
+            self.path.startswith("/api/export")
+            or self.path.startswith("/api/proc_err")
+            or self.path.startswith("/api/audit_export")
+        ):
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -36,11 +40,27 @@ class _AppHandler(http.server.SimpleHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         if length > 0:
             self.rfile.read(length)
-        if self.path.startswith("/api/coupon") or self.path.startswith("/api/proc_err"):
+        if (
+            self.path.startswith("/api/coupon")
+            or self.path.startswith("/api/proc_err")
+            or self.path.startswith("/api/transfer")
+        ):
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(b'{"error":"endpoint returned 500"}')
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"ok":true}')
+
+    def do_DELETE(self) -> None:
+        if self.path.startswith("/api/contacts"):
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error":"bulk delete transaction aborted"}')
             return
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

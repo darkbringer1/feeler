@@ -75,8 +75,8 @@ _EXTRACT_JS = """
     else if (tag === 'input' || tag === 'textarea') role = 'text_input';
 
     const label = (
-      el.innerText ||
       el.getAttribute('aria-label') ||
+      el.innerText ||
       el.getAttribute('placeholder') ||
       el.closest('label')?.innerText ||
       el.id ||
@@ -109,12 +109,12 @@ _EXTRACT_JS = """
     const hasUnfilledSibling = (role === 'button') && containerHasUnfilled.has(container);
 
     const normLabel = lowerLabel.replace(/\\d+/g, '#');
+    const dataKey = el.dataset.route || el.dataset.view || el.dataset.tab || el.dataset.id || el.dataset.idx || '';
+    const stableAnchor = el.id || (dataKey ? `${cls.split(/\\s+/)[0] || tag}:${dataKey}` : '');
     const sig = [
       inModal ? 'M' : 'P',
       role,
-      el.id || '',
-      el.dataset.route || el.dataset.view || el.dataset.tab || el.dataset.id || '',
-      normLabel.slice(0, 32),
+      stableAnchor || normLabel.slice(0, 32),
     ].join('|');
 
     elements.push({
@@ -169,9 +169,13 @@ _ACT_JS = """
   if (role === 'text_input') {
     const ph = (placeholder || '').toLowerCase();
     let val = 'rattle-test';
-    if (inputType === 'url' || ph.includes('http') || ph.includes('url')) {
+    if (inputType === 'email' || ph.includes('email')) {
+      val = 'alex@example.test';
+    } else if (inputType === 'number' || ph.includes('amount') || ph.includes('budget') || ph.includes('limit')) {
+      val = '250';
+    } else if (inputType === 'url' || ph.includes('http') || ph.includes('url') || ph.includes('webhook')) {
       val = 'https://hooks.example.test/rattle';
-    } else if (ph.includes('coupon') || ph.includes('code')) {
+    } else if (ph.includes('coupon') || ph.includes('code') || ph.includes('promo')) {
       val = 'SAVE20';
     } else if (ph.includes('address')) {
       val = '42 Market St';

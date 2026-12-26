@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Harbor Treasury</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; display: flex; min-height: 100vh; background: #f8fafc; color: #0f172a; }
+    aside { width: 210px; background: #0f172a; color: #e2e8f0; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+    aside button { background: transparent; color: #e2e8f0; border: 1px solid #334155; padding: 9px 12px; border-radius: 6px; text-align: left; cursor: pointer; }
+    aside button.active { background: #0d9488; border-color: #0d9488; }
+    main { flex: 1; padding: 20px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+    button { padding: 7px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; }
+    button.primary { background: #0d9488; color: #fff; border-color: #0d9488; }
+    button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    input, select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .msg { padding: 7px 10px; background: #f1f5f9; border-radius: 6px; font-size: 13px; margin-top: 8px; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; }
+    .modal { background: #fff; padding: 20px; border-radius: 10px; width: 400px; }
+  </style>
+</head>
+<body>
+  <aside>
+    <strong>Harbor Treasury</strong>
+    <button id="nav-accounts" data-view="accounts">Accounts</button>
+    <button id="nav-transfers" data-view="transfers">Transfers</button>
+    <button id="nav-cards" data-view="cards">Cards</button>
+    <button id="nav-audit" data-view="audit">Audit Log</button>
+  </aside>
+  <main id="content"></main>
+  <div id="overlay"></div>
+  <script>
+    window.__rattle_bugs = new Set();
+    function markBug(id) { window.__rattle_bugs.add(id); }
+
+    const state = {
+      view: 'accounts',
+      acctTab: 'checking',
+      checkingFrozen: false,
+      savingsFrozen: false,
+      acctMsg: '',
+      recipient: '',
+      amount: '',
+      rail: 'ach',
+      transferMsg: '',
+      modal: null,
+      holderName: '',
+      cardType: 'multi',
+      cardMsg: '',
+      auditQuery: '',
+      auditSeverity: 'all',
+      auditSystem: false,
+      auditMsg: '',
+    };
+
+    function render() {
+      document.querySelectorAll('aside button[data-view]').forEach(b => {
+        b.classList.toggle('active', b.dataset.view === state.view);
+      });
+      const root = document.getElementById('content');
+      if (state.view === 'accounts') {
+        const frozen = state.acctTab === 'checking' ? state.checkingFrozen : state.savingsFrozen;
+        root.innerHTML = `
+          <div class="card">
+            <h2>Treasury Accounts</h2>
+            <div class="row" role="tablist">
+              <button role="tab" id="tab-checking" data-tab="checking" class="${state.acctTab === 'checking' ? 'primary' : ''}">Checking</button>
+              <button role="tab" id="tab-savings" data-tab="savings" class="${state.acctTab === 'savings' ? 'primary' : ''}">Savings</button>
+            </div>
+            <p>Account status: <strong>${frozen ? 'Frozen' : 'Active'}</strong></p>
+            <div class="row">
+              <button id="btn-toggle-freeze" data-id="${state.acctTab}">${frozen ? 'Unfreeze Account' : 'Freeze Account'}</button>
+            </div>
+            ${state.acctMsg ? `<div class="msg">${state.acctMsg}</div>` : ''}
+          </div>
+        `;
+        root.querySelectorAll('[role="tab"]').forEach(t => {
+          t.onclick = () => { state.acctTab = t.dataset.tab; state.acctMsg = ''; render(); };
+        });
+        document.getElementById('btn-toggle-freeze').onclick = () => {
+          if (state.acctTab === 'checking') {
+            state.checkingFrozen = !state.checkingFrozen;
+            state.acctMsg = 'Checking freeze updated.';
+          } else {
+            markBug('freeze_toggle_console');
+            console.error('Freeze hook missing for savings sub-account');
+            state.savingsFrozen = !state.savingsFrozen;
+            state.acctMsg = 'Savings freeze error.';
+          }
+          render();
+        };
+      } else if (state.view === 'transfers') {
+        root.innerHTML = `
+          <div class="card">
+            <h2>Send Funds</h2>
+            <div class="row">
+              <input id="input-recipient" type="text" placeholder="Recipient name" value="${state.recipient}" />
+              <input id="input-amount" type="number" placeholder="Transfer amount" value="${state.amount}" />
+              <select id="select-rail" aria-label="Transfer rail">
+                <option value="ach" ${state.rail === 'ach' ? 'selected' : ''}>ACH</option>
+                <option value="wire" ${state.rail === 'wire' ? 'selected' : ''}>Domestic Wire</option>
+                <option value="intl" ${state.rail === 'intl' ? 'selected' : ''}>International Wire</option>
+              </select>
+              <button id="btn-review-transfer" class="primary">Review Transfer</button>
+            </div>
+            ${state.transferMsg ? `<div class="msg">${state.transferMsg}</div>` : ''}
+          </div>
+        `;
+        document.getElementById('input-recipient').oninput = (e) => { state.recipient = e.target.value; };
+        document.getElementById('input-amount').oninput = (e) => { state.amount = e.target.value; };
+        document.getElementById('select-rail').onchange = (e) => { state.rail = e.target.value; render(); };
+        document.getElementById('btn-review-transfer').onclick = () => {
+          if (!state.recipient.trim() || !state.amount.trim()) {
+            state.transferMsg = 'Recipient and amount are required.';
+            render();
+            return;
+          }
+          state.modal = 'confirm-transfer';
+          render();
+        };
+      } else if (state.view === 'cards') {
+        root.innerHTML = `
+          <div class="card">
+            <h2>Virtual Cards</h2>
+            <div class="row">
+              <input id="input-holder" type="text" placeholder="Cardholder name" value="${state.holderName}" />
+              <select id="select-card-type" aria-label="Card type">
+                <option value="multi" ${state.cardType === 'multi' ? 'selected' : ''}>Multi-Use</option>
+                <option value="single" ${state.cardType === 'single' ? 'selected' : ''}>Single-Use</option>
+              </select>
+              <button id="btn-issue-card" class="primary">Issue Card</button>
+              <button id="btn-statement">Download Statement</button>
+            </div>
+            ${state.cardMsg ? `<div class="msg">${state.cardMsg}</div>` : ''}
+          </div>
+        `;
+        document.getElementById('input-holder').oninput = (e) => { state.holderName = e.target.value; };
+        document.getElementById('select-card-type').onchange = (e) => { state.cardType = e.target.value; render(); };
+        document.getElementById('btn-issue-card').onclick = () => {
+          if (!state.holderName.trim()) { state.cardMsg = 'Enter cardholder name first.'; render(); return; }
+          if (state.cardType === 'single') {
+            markBug('card_issue_console');
+            console.error('Card issuer rejected single-use token');
+            state.cardMsg = 'Card issuance failed.';
+          } else {
+            state.cardMsg = 'Issued virtual card for ' + state.holderName;
+          }
+          render();
+        };
+        document.getElementById('btn-statement').onclick = () => {
+          markBug('dead_statement_btn');
+        };
+      } else if (state.view === 'audit') {
+        if (state.auditSeverity === 'critical' && state.auditSystem) {
+          markBug('audit_filter_crash');
+          throw new TypeError('Cannot read properties of null (reading systemEvents)');
+        }
+        root.innerHTML = `
+          <div class="card">
+            <h2>Audit Log</h2>
+            <div class="row">
+              <input id="input-audit-query" type="text" placeholder="Filter events" value="${state.auditQuery}" />
+              <select id="select-severity" aria-label="Severity">
+                <option value="all" ${state.auditSeverity === 'all' ? 'selected' : ''}>All</option>
+                <option value="warning" ${state.auditSeverity === 'warning' ? 'selected' : ''}>Warning</option>
+                <option value="critical" ${state.auditSeverity === 'critical' ? 'selected' : ''}>Critical</option>
+              </select>
+              <label><input id="chk-system-events" type="checkbox" ${state.auditSystem ? 'checked' : ''} /> Include system events</label>
+              <button id="btn-audit-export">Export Audit CSV</button>
+            </div>
+            ${state.auditMsg ? `<div class="msg">${state.auditMsg}</div>` : ''}
+          </div>
+        `;
+        document.getElementById('input-audit-query').oninput = (e) => { state.auditQuery = e.target.value; };
+        document.getElementById('select-severity').onchange = (e) => { state.auditSeverity = e.target.value; render(); };
+        document.getElementById('chk-system-events').onchange = (e) => { state.auditSystem = e.target.checked; render(); };
+        document.getElementById('btn-audit-export').onclick = async () => {
+          if (!state.auditQuery.trim()) { state.auditMsg = 'Enter a filter query before exporting.'; render(); return; }
+          markBug('audit_export_500');
+          const res = await fetch('/api/audit_export?q=' + encodeURIComponent(state.auditQuery));
+          state.auditMsg = res.ok ? 'Audit CSV ready.' : 'Audit export failed (500).';
+          render();
+        };
+      }
+
+      const overlay = document.getElementById('overlay');
+      if (state.modal === 'confirm-transfer') {
+        overlay.innerHTML = `<div class="modal-bg" role="dialog" aria-modal="true"><div class="modal">
+          <h3>Authorize Transfer</h3>
+          <p>Send $${state.amount} to ${state.recipient} via ${state.rail.toUpperCase()}?</p>
+          <div class="row">
+            <button id="btn-authorize-transfer" class="primary">Authorize Transfer</button>
+            <button id="btn-cancel-transfer">Cancel</button>
+          </div>
+        </div></div>`;
+        document.getElementById('btn-cancel-transfer').onclick = () => { state.modal = null; render(); };
+        document.getElementById('btn-authorize-transfer').onclick = async () => {
+          if (state.rail === 'intl') {
+            markBug('intl_wire_crash');
+            const swiftRouter = null;
+            return swiftRouter.dispatch(state.recipient);
+          }
+          if (state.rail === 'ach') {
+            markBug('negative_transfer_500');
+            await fetch('/api/transfer', { method: 'POST', body: state.amount });
+            state.transferMsg = 'ACH transfer failed (500).';
+          } else {
+            state.transferMsg = 'Domestic wire queued.';
+          }
+          state.modal = null;
+          render();
+        };
+      } else {
+        overlay.innerHTML = '';
+      }
+    }
+
+    document.querySelectorAll('aside button[data-view]').forEach(b => {
+      b.onclick = () => { state.view = b.dataset.view; render(); };
+    });
+
+    render();
+  </script>
+</body>
+</html>

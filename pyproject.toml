@@ -10,6 +10,11 @@ dependencies = [
     "torch>=2.5",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
 [project.scripts]
 rattle-train = "rattle.train:main"
 rattle-eval = "rattle.eval:main"

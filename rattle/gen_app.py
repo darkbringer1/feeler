@@ -57,6 +57,8 @@ _INPUT_PLACEHOLDERS = [
     ("Destination address", "text"),
     ("Release tag", "text"),
     ("Issue summary", "text"),
+    ("Member email", "email"),
+    ("Transfer amount", "number"),
 ]
 
 _SELECT_SETS = [
@@ -79,12 +81,23 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
 
     spec_views: list[dict] = []
     # Distribute diverse UI modules across views so every episode has rich multi-step structure.
-    module_pool = ["form", "combo", "drilldown", "modal_form", "modal_trap", "dead_and_counter", "benign_form"]
+    module_pool = [
+        "form",
+        "combo",
+        "drilldown",
+        "modal_form",
+        "modal_trap",
+        "dead_and_counter",
+        "wizard",
+        "bulk_list",
+        "toggle_distractor",
+        "benign_form",
+    ]
     rng.shuffle(module_pool)
 
-    # Assign at least one module to each view, up to 2 per view.
+    # Assign 1-2 modules per view (6-8 modules total per episode).
     view_modules: list[list[str]] = [[] for _ in range(num_views)]
-    for i, mod in enumerate(module_pool[: num_views + rng.randint(1, 3)]):
+    for i, mod in enumerate(module_pool[: min(len(module_pool), num_views + rng.randint(2, 4))]):
         view_modules[i % num_views].append(mod)
 
     for vi, vname in enumerate(views):
@@ -210,6 +223,50 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
                         "bugId": bug_id,
                     }
                 )
+            elif mtype == "wizard":
+                ph, itype = rng.choice(_INPUT_PLACEHOLDERS)
+                opts = rng.choice(_SELECT_SETS)
+                target_opt = rng.randint(1, len(opts) - 1)
+                bug_id = f"bug_wiz_{mid}"
+                bug_ids.append(bug_id)
+                mods_cfg.append(
+                    {
+                        "id": mid,
+                        "type": "wizard",
+                        "title": f"{vname} Setup Wizard",
+                        "triggerLabel": f"+ Start {vname} Flow",
+                        "placeholder": ph,
+                        "inputType": itype,
+                        "opts": opts,
+                        "targetOpt": target_opt,
+                        "bugId": bug_id,
+                    }
+                )
+            elif mtype == "bulk_list":
+                bug_id = f"bug_bulk_{mid}"
+                bug_ids.append(bug_id)
+                mods_cfg.append(
+                    {
+                        "id": mid,
+                        "type": "bulk_list",
+                        "title": f"{vname} Records",
+                        "actionLabel": f"Remove Selected {vname}",
+                        "bugId": bug_id,
+                    }
+                )
+            elif mtype == "toggle_distractor":
+                buggy = rng.random() < 0.4
+                bug_id = f"bug_tog_{mid}" if buggy else None
+                if bug_id:
+                    bug_ids.append(bug_id)
+                mods_cfg.append(
+                    {
+                        "id": mid,
+                        "type": "toggle_distractor",
+                        "title": f"{vname} Lock",
+                        "bugId": bug_id,
+                    }
+                )
         spec_views.append({"id": f"view_{vi}", "name": vname, "modules": mods_cfg})
 
     spec_json = json.dumps({"navLayout": nav_layout, "views": spec_views})
@@ -273,6 +330,9 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
         if (m.type === 'combo') {{ state.selects[m.id + '_a'] = 0; state.selects[m.id + '_b'] = 0; state.checks[m.id + '_b'] = false; }}
         if (m.type === 'modal_form') {{ state.vals[m.id] = ''; state.selects[m.id] = 0; }}
         if (m.type === 'modal_trap') {{ state.checks[m.id] = false; }}
+        if (m.type === 'wizard') {{ state.steps[m.id] = 1; state.vals[m.id] = ''; state.selects[m.id] = 0; }}
+        if (m.type === 'bulk_list') {{ state.checks[m.id + '_0'] = false; state.checks[m.id + '_1'] = false; }}
+        if (m.type === 'toggle_distractor') {{ state.checks[m.id] = false; }}
       }}
     }}
 
@@ -333,6 +393,22 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
           <button id="dead_${{m.id}}">${{m.deadLabel}}</button>
           <button id="cnt_${{m.id}}">${{m.counterLabel}}</button>
         </div></div>`;
+      }}
+      if (m.type === 'wizard') {{
+        return `<div class="card"><h3>${{m.title}}</h3><button id="open_${{m.id}}" class="primary">${{m.triggerLabel}}</button>${{msg}}</div>`;
+      }}
+      if (m.type === 'bulk_list') {{
+        return `<div class="card"><h3>${{m.title}}</h3>
+          <div class="row">
+            <label><input id="bchk0_${{m.id}}" type="checkbox" ${{state.checks[m.id + '_0'] ? 'checked' : ''}} /> Row Alpha</label>
+            <label><input id="bchk1_${{m.id}}" type="checkbox" ${{state.checks[m.id + '_1'] ? 'checked' : ''}} /> Row Beta</label>
+            <button id="bact_${{m.id}}" class="danger">${{m.actionLabel}}</button>
+          </div>${{msg}}</div>`;
+      }}
+      if (m.type === 'toggle_distractor') {{
+        const on = Boolean(state.checks[m.id]);
+        return `<div class="card"><h3>${{m.title}}</h3>
+          <button id="tog_${{m.id}}" data-id="${{m.id}}">${{on ? 'Unfreeze' : 'Freeze'}}</button>${{msg}}</div>`;
       }}
       return '';
     }}
@@ -395,11 +471,42 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
           if (s2) s2.onclick = () => {{ markBug(m.bugId); throw new ReferenceError('Missing session for ' + m.id); }};
           const bk = document.getElementById('back_' + m.id);
           if (bk) bk.onclick = () => {{ state.steps[m.id] = 0; render(); }};
-        }} else if (m.type === 'modal_form' || m.type === 'modal_trap') {{
-          document.getElementById('open_' + m.id).onclick = () => {{ state.modal = m; state.msgs[m.id + '_m'] = ''; render(); }};
+        }} else if (m.type === 'modal_form' || m.type === 'modal_trap' || m.type === 'wizard') {{
+          document.getElementById('open_' + m.id).onclick = () => {{
+            state.modal = m;
+            state.msgs[m.id + '_m'] = '';
+            if (m.type === 'wizard') state.steps[m.id] = 1;
+            render();
+          }};
         }} else if (m.type === 'dead_and_counter') {{
           document.getElementById('dead_' + m.id).onclick = () => {{ markBug(m.bugId); }};
           document.getElementById('cnt_' + m.id).onclick = () => {{ state.counts[m.id] += 1; render(); }};
+        }} else if (m.type === 'bulk_list') {{
+          document.getElementById('bchk0_' + m.id).onchange = (e) => {{ state.checks[m.id + '_0'] = e.target.checked; render(); }};
+          document.getElementById('bchk1_' + m.id).onchange = (e) => {{ state.checks[m.id + '_1'] = e.target.checked; render(); }};
+          document.getElementById('bact_' + m.id).onclick = async () => {{
+            if (!state.checks[m.id + '_0'] && !state.checks[m.id + '_1']) {{
+              state.msgs[m.id] = 'Select a row first.';
+              render();
+              return;
+            }}
+            markBug(m.bugId);
+            await fetch('/api/proc_err?bulk=' + encodeURIComponent(m.id), {{ method: 'POST' }});
+            state.msgs[m.id] = 'Bulk action failed (500).';
+            render();
+          }};
+        }} else if (m.type === 'toggle_distractor') {{
+          document.getElementById('tog_' + m.id).onclick = () => {{
+            state.checks[m.id] = !state.checks[m.id];
+            if (m.bugId && state.checks[m.id]) {{
+              markBug(m.bugId);
+              console.error('Toggle hook failed for ' + m.id);
+              state.msgs[m.id] = 'Lock error.';
+            }} else {{
+              state.msgs[m.id] = state.checks[m.id] ? 'Frozen.' : 'Active.';
+            }}
+            render();
+          }};
         }}
       }}
     }}
@@ -464,6 +571,42 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
           state.modal = null;
           render();
         }};
+      }} else if (m.type === 'wizard') {{
+        const st = state.steps[m.id] || 1;
+        let body = '';
+        if (st === 1) {{
+          body = `<p>Step 1 of 3</p><div class="row"><input id="win_${{m.id}}" type="${{m.inputType}}" placeholder="${{m.placeholder}}" value="${{state.vals[m.id] || ''}}" /></div>
+            <div class="row"><button id="wn1_${{m.id}}" class="primary">Next Step</button><button id="wcls_${{m.id}}">Cancel</button></div>`;
+        }} else if (st === 2) {{
+          body = `<p>Step 2 of 3</p><div class="row"><select id="wsel_${{m.id}}">${{m.opts.map((o, i) => `<option value="${{i}}" ${{state.selects[m.id] === i ? 'selected' : ''}}>${{o}}</option>`).join('')}}</select></div>
+            <div class="row"><button id="wn2_${{m.id}}" class="primary">Review</button><button id="wb2_${{m.id}}">Back</button></div>`;
+        }} else {{
+          body = `<p>Step 3 of 3 — Confirm</p><div class="row"><button id="wgo_${{m.id}}" class="primary">Confirm Create</button><button id="wb3_${{m.id}}">Back</button></div>`;
+        }}
+        overlay.innerHTML = `<div class="modal-bg" role="dialog" aria-modal="true"><div class="modal"><h3>${{m.title}}</h3>${{body}}${{mmsg}}</div></div>`;
+        if (st === 1) {{
+          document.getElementById('win_' + m.id).oninput = (e) => {{ state.vals[m.id] = e.target.value; }};
+          document.getElementById('wcls_' + m.id).onclick = () => {{ state.modal = null; render(); }};
+          document.getElementById('wn1_' + m.id).onclick = () => {{
+            if (!(state.vals[m.id] || '').trim()) {{ state.msgs[m.id + '_m'] = 'Required.'; render(); return; }}
+            state.steps[m.id] = 2; state.msgs[m.id + '_m'] = ''; render();
+          }};
+        }} else if (st === 2) {{
+          document.getElementById('wsel_' + m.id).onchange = (e) => {{ state.selects[m.id] = +e.target.value; render(); }};
+          document.getElementById('wn2_' + m.id).onclick = () => {{ state.steps[m.id] = 3; render(); }};
+          document.getElementById('wb2_' + m.id).onclick = () => {{ state.steps[m.id] = 1; render(); }};
+        }} else {{
+          document.getElementById('wb3_' + m.id).onclick = () => {{ state.steps[m.id] = 2; render(); }};
+          document.getElementById('wgo_' + m.id).onclick = () => {{
+            if (state.selects[m.id] === m.targetOpt) {{
+              markBug(m.bugId);
+              throw new TypeError('Wizard approval hook undefined in ' + m.id);
+            }}
+            state.msgs[m.id] = 'Wizard completed.';
+            state.modal = null;
+            render();
+          }};
+        }}
       }}
     }}
 

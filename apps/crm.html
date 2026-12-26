@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Meridian CRM</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; background: #f3f4f6; color: #111827; }
+    header { display: flex; gap: 10px; align-items: center; padding: 12px 20px; background: #1e293b; color: #f8fafc; }
+    header button { background: #334155; color: #f8fafc; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+    header button.active { background: #0ea5e9; }
+    main { max-width: 960px; margin: 18px auto; padding: 0 18px; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+    button { padding: 7px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; }
+    button.primary { background: #0284c7; color: #fff; border-color: #0284c7; }
+    button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    input, select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .msg { padding: 7px 10px; background: #eff6ff; border-radius: 6px; font-size: 13px; margin-top: 8px; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; }
+    .modal { background: #fff; padding: 20px; border-radius: 10px; width: 420px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Meridian CRM</strong>
+    <button id="nav-contacts" data-route="contacts">Contacts</button>
+    <button id="nav-deals" data-route="deals">Deals</button>
+    <button id="nav-reports" data-route="reports">Reports</button>
+    <button id="nav-team" data-route="team">Team</button>
+  </header>
+  <main id="app"></main>
+  <div id="overlay"></div>
+  <script>
+    window.__rattle_bugs = new Set();
+    function markBug(id) { window.__rattle_bugs.add(id); }
+
+    const ALL_CONTACTS = [
+      { id: 'c1', name: 'Ada Lovelace', company: 'Analytical Ltd' },
+      { id: 'c2', name: 'Grace Hopper', company: 'Compiler Works' },
+      { id: 'c3', name: 'Alan Turing', company: 'Enigma Labs' },
+      { id: 'c4', name: 'Barbara Liskov', company: 'Distributed Co' },
+    ];
+
+    const state = {
+      route: 'contacts',
+      page: 1,
+      search: '',
+      selected: new Set(),
+      contactMsg: '',
+      deals: [
+        { id: 'd1', name: 'Northstar Renewal', stage: 'Proposal', amount: 48000 },
+        { id: 'd2', name: 'Kite Expansion', stage: 'Discovery', amount: 18500 },
+      ],
+      modal: null,
+      wizStep: 1,
+      wizName: '',
+      wizStage: 'Discovery',
+      wizMsg: '',
+      archiveNotify: false,
+      archiveMsg: '',
+      reportRange: '30d',
+      reportMetric: 'mrr',
+      inviteEmail: '',
+      inviteRole: 'member',
+      teamMsg: '',
+    };
+
+    function render() {
+      document.querySelectorAll('header button[data-route]').forEach(b => {
+        b.classList.toggle('active', b.dataset.route === state.route);
+      });
+
+      const app = document.getElementById('app');
+      if (state.route === 'contacts') {
+        const filtered = ALL_CONTACTS.filter(c =>
+          !state.search || c.name.toLowerCase().includes(state.search.toLowerCase()) || c.company.toLowerCase().includes(state.search.toLowerCase())
+        );
+        const totalPages = Math.max(1, Math.ceil(filtered.length / 2));
+        if (state.page > totalPages && state.search) {
+          markBug('pagination_overflow_err');
+          console.error('Pagination cursor out of bounds: page ' + state.page + ' of ' + totalPages);
+        }
+        const pageItems = filtered.slice((state.page - 1) * 2, state.page * 2);
+        app.innerHTML = `
+          <div class="card">
+            <h2>Contacts (Page ${state.page}/${totalPages})</h2>
+            <div class="row">
+              <input id="input-contact-search" type="text" placeholder="Search contacts" value="${state.search}" />
+              <button id="btn-prev-page">Prev Page</button>
+              <button id="btn-next-page">Next Page</button>
+              <button id="btn-bulk-delete" class="danger">Delete Selected</button>
+            </div>
+            ${state.contactMsg ? `<div class="msg">${state.contactMsg}</div>` : ''}
+            ${pageItems.map(c => `
+              <div class="row" style="justify-content:space-between;border-top:1px solid #eee;padding-top:8px;">
+                <label><input class="chk-contact" data-id="${c.id}" type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''} /> <strong>${c.name}</strong> — ${c.company}</label>
+              </div>
+            `).join('') || '<p>No contacts on this page.</p>'}
+          </div>
+        `;
+        document.getElementById('input-contact-search').oninput = (e) => { state.search = e.target.value; render(); };
+        document.getElementById('btn-prev-page').onclick = () => { if (state.page > 1) { state.page -= 1; render(); } else { state.contactMsg = 'Already on first page.'; render(); } };
+        document.getElementById('btn-next-page').onclick = () => { if (state.page < totalPages) { state.page += 1; render(); } else { state.contactMsg = 'Already on last page.'; render(); } };
+        app.querySelectorAll('.chk-contact').forEach(ch => {
+          ch.onchange = (e) => {
+            if (e.target.checked) state.selected.add(ch.dataset.id);
+            else state.selected.delete(ch.dataset.id);
+            render();
+          };
+        });
+        document.getElementById('btn-bulk-delete').onclick = async () => {
+          if (state.selected.size === 0) {
+            state.contactMsg = 'Select at least one contact first.';
+            render();
+            return;
+          }
+          markBug('bulk_delete_500');
+          const res = await fetch('/api/contacts', { method: 'DELETE' });
+          state.contactMsg = res.ok ? 'Deleted contacts.' : 'Bulk delete failed (500).';
+          render();
+        };
+      } else if (state.route === 'deals') {
+        app.innerHTML = `
+          <div class="card">
+            <h2>Deal Pipeline</h2>
+            <div class="row">
+              <button id="btn-new-deal" class="primary">+ New Deal</button>
+            </div>
+            ${state.deals.map(d => `
+              <div class="row" style="justify-content:space-between;border-top:1px solid #eee;padding-top:8px;">
+                <span><strong>${d.name}</strong> (${d.stage}) — $${d.amount}</span>
+                <button class="btn-archive-deal" data-id="${d.id}">Archive Deal</button>
+              </div>
+            `).join('')}
+          </div>
+        `;
+        document.getElementById('btn-new-deal').onclick = () => {
+          state.modal = 'wizard';
+          state.wizStep = 1;
+          state.wizName = '';
+          state.wizStage = 'Discovery';
+          state.wizMsg = '';
+          render();
+        };
+        app.querySelectorAll('.btn-archive-deal').forEach(b => {
+          b.onclick = () => {
+            state.modal = 'archive';
+            state.archiveNotify = false;
+            state.archiveMsg = '';
+            render();
+          };
+        });
+      } else if (state.route === 'reports') {
+        if (state.reportRange === '90d' && state.reportMetric === 'churn') {
+          markBug('report_combo_crash');
+          throw new RangeError('Division by zero in 90d cohort churn window');
+        }
+        app.innerHTML = `
+          <div class="card">
+            <h2>Revenue Reports</h2>
+            <div class="row">
+              <select id="select-range" aria-label="Date range">
+                <option value="30d" ${state.reportRange === '30d' ? 'selected' : ''}>Last 30 Days</option>
+                <option value="90d" ${state.reportRange === '90d' ? 'selected' : ''}>Last 90 Days</option>
+              </select>
+              <select id="select-metric" aria-label="Metric">
+                <option value="mrr" ${state.reportMetric === 'mrr' ? 'selected' : ''}>Net MRR</option>
+                <option value="churn" ${state.reportMetric === 'churn' ? 'selected' : ''}>Churn Rate</option>
+              </select>
+              <button id="btn-download-pdf">Download PDF</button>
+            </div>
+            <p>Showing ${state.reportMetric.toUpperCase()} for ${state.reportRange}.</p>
+          </div>
+        `;
+        document.getElementById('select-range').onchange = (e) => { state.reportRange = e.target.value; render(); };
+        document.getElementById('select-metric').onchange = (e) => { state.reportMetric = e.target.value; render(); };
+        // Bug: dead CTA
+        document.getElementById('btn-download-pdf').onclick = () => {
+          markBug('dead_download_pdf');
+        };
+      } else if (state.route === 'team') {
+        app.innerHTML = `
+          <div class="card">
+            <h2>Team Access</h2>
+            <div class="row">
+              <input id="input-invite-email" type="email" placeholder="Teammate email" value="${state.inviteEmail}" />
+              <select id="select-invite-role" aria-label="Role">
+                <option value="member" ${state.inviteRole === 'member' ? 'selected' : ''}>Member</option>
+                <option value="admin" ${state.inviteRole === 'admin' ? 'selected' : ''}>Admin</option>
+              </select>
+              <button id="btn-send-invite" class="primary">Send Invite</button>
+            </div>
+            ${state.teamMsg ? `<div class="msg">${state.teamMsg}</div>` : ''}
+          </div>
+        `;
+        document.getElementById('input-invite-email').oninput = (e) => { state.inviteEmail = e.target.value; };
+        document.getElementById('select-invite-role').onchange = (e) => { state.inviteRole = e.target.value; render(); };
+        document.getElementById('btn-send-invite').onclick = () => {
+          if (!state.inviteEmail.trim()) {
+            state.teamMsg = 'Enter an email address first.';
+            render();
+            return;
+          }
+          if (state.inviteRole === 'admin') {
+            markBug('invite_invalid_domain_console');
+            console.error('SSO policy error: role_map undefined for admin invite');
+            state.teamMsg = 'Invite rejected by SSO policy.';
+          } else {
+            state.teamMsg = 'Invite sent to ' + state.inviteEmail;
+          }
+          render();
+        };
+      }
+
+      const overlay = document.getElementById('overlay');
+      if (state.modal === 'wizard') {
+        let stepHtml = '';
+        if (state.wizStep === 1) {
+          stepHtml = `
+            <p>Step 1 of 3 — Deal Name</p>
+            <div class="row"><input id="input-wiz-name" type="text" placeholder="Deal name" value="${state.wizName}" /></div>
+            <div class="row">
+              <button id="btn-wiz-next1" class="primary">Next Step</button>
+              <button id="btn-wiz-cancel">Cancel</button>
+            </div>
+          `;
+        } else if (state.wizStep === 2) {
+          stepHtml = `
+            <p>Step 2 of 3 — Pipeline Tier</p>
+            <div class="row">
+              <select id="select-wiz-stage" aria-label="Deal tier">
+                <option value="Discovery" ${state.wizStage === 'Discovery' ? 'selected' : ''}>Discovery</option>
+                <option value="Enterprise" ${state.wizStage === 'Enterprise' ? 'selected' : ''}>Enterprise</option>
+              </select>
+            </div>
+            <div class="row">
+              <button id="btn-wiz-next2" class="primary">Review Deal</button>
+              <button id="btn-wiz-back2">Back</button>
+            </div>
+          `;
+        } else {
+          stepHtml = `
+            <p>Step 3 of 3 — Confirm "${state.wizName}" (${state.wizStage})</p>
+            <div class="row">
+              <button id="btn-wiz-create" class="primary">Create Deal</button>
+              <button id="btn-wiz-back3">Back</button>
+            </div>
+          `;
+        }
+        overlay.innerHTML = `<div class="modal-bg" role="dialog" aria-modal="true"><div class="modal">
+          <h3>New Deal Wizard</h3>
+          ${stepHtml}
+          ${state.wizMsg ? `<div class="msg">${state.wizMsg}</div>` : ''}
+        </div></div>`;
+        if (state.wizStep === 1) {
+          document.getElementById('input-wiz-name').oninput = (e) => { state.wizName = e.target.value; };
+          document.getElementById('btn-wiz-next1').onclick = () => {
+            if (!state.wizName.trim()) { state.wizMsg = 'Enter a deal name first.'; render(); return; }
+            state.wizStep = 2; state.wizMsg = ''; render();
+          };
+          document.getElementById('btn-wiz-cancel').onclick = () => { state.modal = null; render(); };
+        } else if (state.wizStep === 2) {
+          document.getElementById('select-wiz-stage').onchange = (e) => { state.wizStage = e.target.value; render(); };
+          document.getElementById('btn-wiz-next2').onclick = () => { state.wizStep = 3; render(); };
+          document.getElementById('btn-wiz-back2').onclick = () => { state.wizStep = 1; render(); };
+        } else {
+          document.getElementById('btn-wiz-back3').onclick = () => { state.wizStep = 2; render(); };
+          document.getElementById('btn-wiz-create').onclick = () => {
+            if (state.wizStage === 'Enterprise') {
+              markBug('wizard_step3_crash');
+              const approval = null;
+              return approval.signOff();
+            }
+            state.deals.push({ id: 'd' + (state.deals.length + 1), name: state.wizName, stage: state.wizStage, amount: 12000 });
+            state.modal = null;
+            render();
+          };
+        }
+      } else if (state.modal === 'archive') {
+        overlay.innerHTML = `<div class="modal-bg" role="dialog" aria-modal="true"><div class="modal">
+          <h3>Archive Deal</h3>
+          <label><input id="chk-archive-notify" type="checkbox" ${state.archiveNotify ? 'checked' : ''} /> Notify deal owner</label>
+          <div class="row">
+            <button id="btn-confirm-archive" class="danger">Confirm Archive</button>
+            <button id="btn-cancel-archive">Cancel</button>
+          </div>
+          ${state.archiveMsg ? `<div class="msg">${state.archiveMsg}</div>` : ''}
+        </div></div>`;
+        document.getElementById('chk-archive-notify').onchange = (e) => { state.archiveNotify = e.target.checked; state.archiveMsg = ''; render(); };
+        document.getElementById('btn-cancel-archive').onclick = () => {
+          if (state.archiveNotify) { markBug('deal_archive_modal_trap'); return; }
+          state.modal = null; render();
+        };
+        document.getElementById('btn-confirm-archive').onclick = () => {
+          if (!state.archiveNotify) { state.archiveMsg = 'Check owner notification first.'; render(); return; }
+          markBug('deal_archive_modal_trap');
+          console.error('Archive webhook rejected payload: missing signature');
+          state.modal = null; render();
+        };
+      } else {
+        overlay.innerHTML = '';
+      }
+    }
+
+    document.querySelectorAll('header button[data-route]').forEach(b => {
+      b.onclick = () => { state.route = b.dataset.route; render(); };
+    });
+
+    render();
+  </script>
+</body>
+</html>
