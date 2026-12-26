@@ -80,6 +80,13 @@ Built an official Apple `XCUITest` (`XCUIApplication` + `Network.framework` `NWL
   - `Mark this save as reviewed` on `Unsorted` **worked cleanly on iOS** (`elems=14 -> 12`, `NEW`), whereas it registered as a no-op on iPad-on-Mac.
   - `Refresh subscription` (`arrow.clockwise`) on `Settings` produced **no visible UI change** within the 180 ms settle window (`dead:P|button|arrow.clockwise`).
 
+### v2 32-feature live re-run on Glean iOS & macOS
+- **Glean iOS (`iPhone 17 Pro`, 25 taps in 41.7s):** **17 unique states (4% waste)** across Settings, Dark theme (`Koyu`), `Refresh subscription` (confirmed working this run: `elems 16 -> 12`), `Capture` (typed `https://example.test/rattle` into Turkish `Kaydedilecek bağlantı ya da not`), `Unsorted`, `More` menu (`Copy link`, `Place this save again`, `Read page in Glean`), `Explore`, `Home`, and paywall open/close.
+  - Flagged `Capture` → `Paste` producing no UI feedback when clipboard is empty (`dead:P|button|paste`).
+  - Surfaced mixed Turkish/English UI state after switching language and tapping `Sonra` ("Later") without restarting.
+  - `Read page in Glean` opened an out-of-process reader/browser view (`elems=0` in Glean's XCUITest tree).
+- **Glean macOS (9 actions in 1.57s):** Entered `InstaAddict` → `Daha Fazla` → `Bu aygıtta özetle` → `Sayfayı Glean'de oku` → flagged `Kapat` requiring repeated clicks before dismissing. Added a 3×250 ms animation-settle retry to `macos_env.py` and `ios_env.py` so brief transition frames (`elems=0`) don't end episodes early.
+
 ---
 
 ## 6. v2 Edge-Case Upgrade (Learned `WAIT`, `SCROLL_DOWN`, Infinite Hangs & 5-App Sweep)

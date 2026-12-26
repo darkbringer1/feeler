@@ -320,6 +320,14 @@ class MacOSAXEnv:
             next_snap = {"ok": False, "crashed": True, "inModal": False, "heading": "", "domDigest": "crashed", "rawDigest": "crashed", "elements": []}
         else:
             next_snap = self._rpc({"cmd": "snapshot", "pid": self._active_pid()})
+            # Retry briefly if a sheet/dismiss animation left zero elements momentarily.
+            for _ in range(3):
+                if next_snap.get("crashed") or next_snap.get("elements"):
+                    break
+                time.sleep(0.25)
+                if self._app_proc is not None and self._app_proc.poll() is not None:
+                    break
+                next_snap = self._rpc({"cmd": "snapshot", "pid": self._active_pid()})
             if next_snap.get("crashed"):
                 crashed = True
                 step_failures.append("crash:process_exited")

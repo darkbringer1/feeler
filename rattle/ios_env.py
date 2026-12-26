@@ -264,6 +264,12 @@ class IOSSimulatorEnv:
         self._step_idx += 1
 
         next_snap = self._http("GET", "/snapshot")
+        # Retry briefly if a transition or sheet-dismiss animation momentarily exposed zero elements.
+        for _ in range(3):
+            if next_snap.get("crashed") or next_snap.get("elements"):
+                break
+            time.sleep(0.25)
+            next_snap = self._http("GET", "/snapshot")
         crashed = bool(next_snap.get("crashed", False))
 
         step_failures: list[str] = []

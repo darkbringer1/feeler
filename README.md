@@ -85,8 +85,8 @@ Ran zero-shot with `--safe` mode (blocking destructive, billing, auth, restart, 
 
 | Platform | Adapter | Run | Coverage | Real UI findings surfaced zero-shot |
 | --- | --- | --- | --- | --- |
-| **macOS** (iPad-on-Mac) | `native/rattle-ax` (`AXUIElement`) | 46 actions in **8.0s** | **26 unique states** across all 5 tabs (`Home`, `Search`, `Capture`, `Unsorted`, `Settings`) + `More` menu | Caught dead iOS-on-Mac `Dismiss keyboard` button (`glean.keyboard.dismiss`) on `Search`; flagged `Mark this save as reviewed` no-op on `Unsorted` |
-| **iOS Simulator** (`iPhone 17 Pro`) | `native/rattle-ios` (`XCUITest`) | 20 taps in **35.8s** | **16 unique states** (**80% novelty**, 5% waste) across `Explore`, `See all`, `Settings`, `Unsorted`, `More` menu, `Capture`, `Home`, paywall open & `Close` | `Mark this save as reviewed` worked on iOS (vs no-op on macOS); flagged `Refresh subscription` (`arrow.clockwise`) producing no visible UI feedback |
+| **macOS** (iPad-on-Mac) | `native/rattle-ax` (`AXUIElement`) | 46 actions in **8.0s** + v2 menu/reader pass | **26 unique states** across all 5 tabs + `More` menu (`Bu aygıtta özetle`, `Sayfayı Glean'de oku`) | Caught dead iOS-on-Mac `Dismiss keyboard` button (`glean.keyboard.dismiss`); flagged `Kapat` on reader sheet requiring repeated clicks |
+| **iOS Simulator** (`iPhone 17 Pro`) | `native/rattle-ios` (`XCUITest`) | 25 taps in **41.7s** (v2 32-dim) | **17 unique states** (**4% waste**) across `Explore`, `Settings`, `Koyu` theme, `Capture` (filled URL), `Unsorted`, `More` menu, `Home`, paywall open & `Close` | Flagged `Paste` with empty clipboard giving no feedback; surfaced mixed TR/EN locale after `Sonra` without restart; `Mark as reviewed` worked on iOS (vs no-op on macOS) |
 
 ```bash
 # macOS (attaches safely to any running macOS or iPad-on-Mac app)
