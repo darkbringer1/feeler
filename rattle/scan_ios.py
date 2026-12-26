@@ -34,6 +34,7 @@ def scan_ios(
     temperature: float = 0.7,
     safe_mode: bool = True,
     relaunch: bool = False,
+    reduce_motion: bool = True,
     verbose: bool = False,
     dry_run: bool = False,
     port: int = 19876,
@@ -57,6 +58,7 @@ def scan_ios(
         max_steps=steps,
         safe_mode=safe_mode,
         relaunch_on_reset=relaunch,
+        reduce_motion=reduce_motion,
     )
     t0 = time.time()
     findings: dict[str, Finding] = {}
@@ -142,6 +144,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=19876)
     parser.add_argument("--unsafe", action="store_true", help="Disable safe-mode blocklist")
     parser.add_argument("--relaunch", action="store_true", help="Terminate and relaunch target app each episode")
+    parser.add_argument("--no-reduce-motion", action="store_true", help="Keep default Simulator animations enabled")
     parser.add_argument("--dry-run", action="store_true", help="Print tappable XCUITest elements without tapping")
     parser.add_argument("--verbose", action="store_true", help="Print each step live")
     parser.add_argument("--seed", type=int, default=42)
@@ -157,6 +160,7 @@ def main() -> None:
         temperature=args.temperature,
         safe_mode=not args.unsafe,
         relaunch=args.relaunch,
+        reduce_motion=not args.no_reduce_motion,
         verbose=args.verbose,
         dry_run=args.dry_run,
         port=args.port,

@@ -45,9 +45,10 @@ class IOSSimulatorEnv:
         port: int = 19876,
         max_steps: int = 45,
         max_elements: int = MAX_ELEMENTS,
-        settle_ms: int = 180,
+        settle_ms: int = 120,
         safe_mode: bool = True,
         relaunch_on_reset: bool = False,
+        reduce_motion: bool = True,
         derived_data: Path | None = None,
     ) -> None:
         self.bundle_id = bundle_id
@@ -58,7 +59,12 @@ class IOSSimulatorEnv:
         self.settle_ms = settle_ms
         self.safe_mode = safe_mode
         self.relaunch_on_reset = relaunch_on_reset
+        self.reduce_motion = reduce_motion
+        self._prev_reduce_motion: str | None = None
         self._base_url = f"http://127.0.0.1:{port}"
+
+        if self.reduce_motion:
+            self._enable_reduce_motion()
 
         self._proj = ensure_ios_runner_project()
         self._dd = derived_data or (_repo_root() / "native" / "rattle-ios" / ".derived")
@@ -77,6 +83,37 @@ class IOSSimulatorEnv:
         self._current_snapshot: dict[str, Any] = {}
         self._current_elements: list[dict[str, Any]] = []
         self._current_screen_sig: str = ""
+
+    def _enable_reduce_motion(self) -> None:
+        try:
+            res = subprocess.run(
+                ["xcrun", "simctl", "spawn", self.udid, "defaults", "read", "com.apple.Accessibility", "ReduceMotionEnabled"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self._prev_reduce_motion = res.stdout.strip() if res.returncode == 0 else "0"
+            subprocess.run(
+                ["xcrun", "simctl", "spawn", self.udid, "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-int", "1"],
+                capture_output=True,
+                check=False,
+            )
+        except Exception:
+            self._prev_reduce_motion = None
+
+    def _restore_reduce_motion(self) -> None:
+        if self._prev_reduce_motion is None:
+            return
+        try:
+            val = "1" if self._prev_reduce_motion in ("1", "true", "YES") else "0"
+            subprocess.run(
+                ["xcrun", "simctl", "spawn", self.udid, "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-int", val],
+                capture_output=True,
+                check=False,
+            )
+        except Exception:
+            pass
+        self._prev_reduce_motion = None
 
     def _http(self, method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 15.0) -> dict[str, Any]:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -368,3 +405,4 @@ class IOSSimulatorEnv:
             except subprocess.TimeoutExpired:
                 self._xcode_proc.terminate()
             self._xcode_proc = None
+        self._restore_reduce_motion()

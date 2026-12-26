@@ -403,7 +403,10 @@ class PlaywrightUIEnv:
 
         self._pw: Playwright = sync_playwright().start()
         self._browser: Browser = self._launch_browser()
-        self._context = self._browser.new_context(viewport={"width": 1280, "height": 720})
+        self._context = self._browser.new_context(
+            viewport={"width": 1280, "height": 720},
+            reduced_motion="reduce",
+        )
         self._page: Page = self._context.new_page()
 
         self._step_failures: list[str] = []

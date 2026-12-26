@@ -232,7 +232,12 @@ final class RattleBridgeTests: XCTestCase {
                     let valStr = (node.value as? String) ?? (node.value as? NSNumber)?.stringValue ?? ""
                     let ph = node.placeholderValue ?? ""
                     let lbl = [node.label, node.title, ph, node.identifier].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
-                    if lbl != "Sheet Grabber" && lbl != "Dictate" && lbl != "Next keyboard" {
+                    let ignoredSystemLabels: Set<String> = [
+                        "Sheet Grabber", "Sayfa Yakalayıcı",
+                        "Dictate", "Dikte",
+                        "Next keyboard", "Sonraki klavye",
+                    ]
+                    if !ignoredSystemLabels.contains(lbl) {
                         var isEmpty = false
                         var isActive = node.isSelected
                         if role == "text_input" {
