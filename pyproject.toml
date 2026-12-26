@@ -18,6 +18,7 @@ dev = [
 [project.scripts]
 rattle-train = "rattle.train:main"
 rattle-eval = "rattle.eval:main"
+rattle-scan = "rattle.scan:main"
 
 [build-system]
 requires = ["hatchling"]

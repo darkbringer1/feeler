@@ -14,33 +14,74 @@ from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 from rattle.server import LocalAppServer
 
 FEATURE_DIM = 28
-MAX_ELEMENTS = 48
+MAX_ELEMENTS = 96
 
 _EXTRACT_JS = """
 () => {
   const vw = window.innerWidth || 1280;
   const vh = window.innerHeight || 720;
 
+  const selector = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="checkbox"], [role="menuitem"], [role="switch"], [tabindex="0"]';
+
+  function collectClickable(container) {
+    const picked = [];
+    const seen = new Set();
+
+    const tryAdd = (el) => {
+      if (seen.has(el)) return;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+      if (el.tagName.toLowerCase() === 'a') {
+        const href = el.getAttribute('href') || '';
+        if (/^(mailto:|tel:|javascript:)/i.test(href)) return;
+        try {
+          const resolved = new URL(href, window.location.href);
+          if (resolved.origin !== window.location.origin) return;
+        } catch {
+          return;
+        }
+      }
+      seen.add(el);
+      const inViewport = r.bottom >= 0 && r.top <= vh && r.right >= 0 && r.left <= vw;
+      picked.push({ el, r, inViewport });
+    };
+
+    for (const el of container.querySelectorAll(selector)) {
+      tryAdd(el);
+    }
+
+    // Fallback for real-world React/Vue apps that attach onClick to cursor:pointer divs/lis (cards, menu items).
+    for (const el of container.querySelectorAll('div, li, span, label')) {
+      if (seen.has(el)) continue;
+      if (el.querySelector(selector)) continue;
+      const style = window.getComputedStyle(el);
+      if (style.cursor !== 'pointer') continue;
+      const parent = el.parentElement;
+      if (parent && window.getComputedStyle(parent).cursor === 'pointer' && seen.has(parent)) continue;
+      const txt = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
+      if (!txt || txt.length > 80) continue;
+      tryAdd(el);
+    }
+    return picked;
+  }
+
   const modals = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'))
     .filter(el => {
+      const st = window.getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
+      if (r.width < 20 || r.height < 20) return false;
+      return collectClickable(el).length > 0;
     });
   const inModal = modals.length > 0;
   const root = inModal ? modals[modals.length - 1] : document.body;
 
-  const selector = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="checkbox"]';
-  const rawNodes = Array.from(root.querySelectorAll(selector));
-
-  const visibleNodes = [];
-  for (const el of rawNodes) {
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2) continue;
-    if (el.disabled) continue;
-    visibleNodes.push({ el, r });
-  }
+  const visibleNodes = collectClickable(root);
+  // Prioritize elements currently inside the viewport when a dense page exceeds max_elements.
+  visibleNodes.sort((a, b) => Number(b.inViewport) - Number(a.inViewport));
 
   // Track which parent containers currently hold an empty text input or unmodified select.
   const containerHasUnfilled = new Set();
@@ -185,7 +226,13 @@ _ACT_JS = """
       val = 'rattle-alt';
     }
     el.focus();
-    el.value = val;
+    // Use native prototype setter so React/Vue/Svelte controlled inputs observe the value change.
+    const proto = el.tagName.toLowerCase() === 'textarea'
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype;
+    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (nativeSetter) nativeSetter.call(el, val);
+    else el.value = val;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     return { ok: true, kind: 'fill', val };
@@ -200,6 +247,9 @@ _ACT_JS = """
     return { ok: false, reason: 'no_options' };
   }
 
+  if (el.tagName.toLowerCase() === 'a' && el.getAttribute('target') === '_blank') {
+    el.removeAttribute('target');
+  }
   el.click();
   return { ok: true, kind: 'click' };
 }
@@ -216,10 +266,13 @@ class StepInfo:
     dom_changed: bool
     new_state: bool
     new_failures: list[str]
+    raw_failures: list[str]
     total_unique_states: int
     total_unique_failures: int
     seeded_bugs_hit: set[str]
     action_label: str
+    action_detail: str
+    page_url: str
 
 
 @dataclass
@@ -239,16 +292,26 @@ class PlaywrightUIEnv:
         max_steps: int = 60,
         max_elements: int = MAX_ELEMENTS,
         seed: int = 0,
+        target_url: str | None = None,
+        settle_ms: int | None = None,
     ) -> None:
         self.app_name = app_name
         self.apps_dir = apps_dir or (Path(__file__).resolve().parent.parent / "apps")
         self.max_steps = max_steps
         self.max_elements = max_elements
         self._proc_seed = seed
+        self.target_url = target_url
+        self.settle_ms = settle_ms if settle_ms is not None else (45 if target_url else 5)
 
-        self._server = LocalAppServer(self.apps_dir)
-        self._server.start()
-        self._url = self._server.url_for(app_name, proc_seed=self._proc_seed)
+        self._server: LocalAppServer | None = None
+        if target_url is not None:
+            self._url = target_url
+            self._base_origin = self._origin_of(target_url)
+        else:
+            self._server = LocalAppServer(self.apps_dir)
+            self._server.start()
+            self._url = self._server.url_for(app_name, proc_seed=self._proc_seed)
+            self._base_origin = self._server.base_url
 
         self._pw: Playwright = sync_playwright().start()
         self._browser: Browser = self._launch_browser()
@@ -256,6 +319,7 @@ class PlaywrightUIEnv:
         self._page: Page = self._context.new_page()
 
         self._step_failures: list[str] = []
+        self._step_raw_failures: list[str] = []
         self._step_http_requests: int = 0
         self._attach_listeners()
 
@@ -271,6 +335,13 @@ class PlaywrightUIEnv:
         self._current_snapshot: dict[str, Any] = {}
         self._current_elements: list[dict[str, Any]] = []
         self._current_screen_sig: str = ""
+
+    @staticmethod
+    def _origin_of(url: str) -> str:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(url)
+        return f"{parts.scheme}://{parts.netloc}"
 
     def _launch_browser(self) -> Browser:
         try:
@@ -289,23 +360,27 @@ class PlaywrightUIEnv:
             return self._pw.chromium.launch(headless=True, channel="chrome")
 
     def _attach_listeners(self) -> None:
+        import re
+
         def on_pageerror(err: Exception) -> None:
-            msg = str(err).splitlines()[0][:120]
-            self._step_failures.append(f"pageerror:{msg}")
+            msg = str(err).splitlines()[0][:160]
+            self._step_failures.append(f"pageerror:{msg[:120]}")
+            self._step_raw_failures.append(f"pageerror:{msg}")
 
         def on_console(msg: Any) -> None:
             if msg.type == "error":
-                text = msg.text.splitlines()[0][:120]
+                text = msg.text.splitlines()[0][:160]
                 # Deduplicate repeated errors that only differ by numeric values (e.g. qty -1, -2).
-                import re
-                norm = re.sub(r"-?\d+", "#", text)
+                norm = re.sub(r"-?\d+", "#", text[:120])
                 self._step_failures.append(f"console:{norm}")
+                self._step_raw_failures.append(f"console:{text}")
 
         def on_response(resp: Any) -> None:
             self._step_http_requests += 1
             if resp.status >= 500:
-                path = resp.url.split("?")[0].replace(self._server.base_url, "")
+                path = resp.url.split("?")[0].replace(self._base_origin, "")
                 self._step_failures.append(f"http{resp.status}:{path}")
+                self._step_raw_failures.append(f"http{resp.status}:{resp.url}")
 
         self._page.on("pageerror", on_pageerror)
         self._page.on("console", on_console)
@@ -382,13 +457,23 @@ class PlaywrightUIEnv:
         self._recent_screens.clear()
         self._last_action_changed = False
         self._step_failures.clear()
+        self._step_raw_failures.clear()
         self._step_http_requests = 0
 
-        if self.app_name == "procedural":
+        if self.target_url is None and self.app_name == "procedural" and self._server is not None:
             self._proc_seed += 1
             self._url = self._server.url_for("procedural", proc_seed=self._proc_seed)
 
         self._page.goto(self._url, wait_until="domcontentloaded")
+        if self.target_url is not None:
+            try:
+                self._page.wait_for_selector(
+                    "button, a[href], input, select, textarea, [role='button'], [role='tab']",
+                    timeout=10000,
+                )
+            except Exception:
+                pass
+            self._page.wait_for_timeout(max(self.settle_ms, 200))
         return self._observe()
 
     def current_elements(self) -> list[dict[str, Any]]:
@@ -410,11 +495,12 @@ class PlaywrightUIEnv:
         prev_raw_digest = self._current_snapshot["rawDigest"]
 
         self._step_failures.clear()
+        self._step_raw_failures.clear()
         self._step_http_requests = 0
 
         was_never_clicked = sig not in self._elem_stats
 
-        self._page.evaluate(
+        act_res = self._page.evaluate(
             _ACT_JS,
             {
                 "idx": elem["idx"],
@@ -424,8 +510,13 @@ class PlaywrightUIEnv:
                 "currentValue": elem["value"],
             },
         )
-        # Allow microtasks / local fetch() callbacks to settle.
-        self._page.wait_for_timeout(5)
+        # Allow microtasks / SPA renders / local fetch() callbacks to settle.
+        self._page.wait_for_timeout(self.settle_ms)
+
+        # If a link somehow navigated off-origin, bounce back cleanly.
+        if self.target_url is not None and not self._page.url.startswith(self._base_origin):
+            self._page.goto(self._url, wait_until="domcontentloaded")
+            self._page.wait_for_timeout(self.settle_ms)
 
         self._step_idx += 1
 
@@ -445,7 +536,9 @@ class PlaywrightUIEnv:
             and not elem["isNav"]
         )
         if is_dead_control:
-            self._step_failures.append(f"dead:{sig}")
+            dead_sig = f"dead:{sig}"
+            self._step_failures.append(dead_sig)
+            self._step_raw_failures.append(f"dead:{elem['role']} '{elem['label']}' produced no UI/network effect")
 
         # Update element interaction stats.
         st = self._elem_stats.setdefault(sig, ElementStats())
@@ -466,10 +559,14 @@ class PlaywrightUIEnv:
             reward += 0.35
 
         new_failures: list[str] = []
-        for f in self._step_failures:
+        new_raw_failures: list[str] = []
+        for idx_f, f in enumerate(self._step_failures):
             if f not in self._discovered_failures:
                 self._discovered_failures.add(f)
                 new_failures.append(f)
+                new_raw_failures.append(
+                    self._step_raw_failures[idx_f] if idx_f < len(self._step_raw_failures) else f
+                )
                 # Real runtime crashes / 5xx / console errors get highest reward; dead controls get a meaningful bonus too.
                 reward += 1.8 if f.startswith("dead:") else 3.0
 
@@ -486,16 +583,27 @@ class PlaywrightUIEnv:
         obs, mask = self._observe()
         done = self._step_idx >= self.max_steps or not bool(mask.any())
 
+        kind = act_res.get("kind", "click") if isinstance(act_res, dict) else "click"
+        if kind == "fill":
+            action_detail = f"fill {elem['role']} '{elem['label']}' = {act_res.get('val')!r}"
+        elif kind == "select":
+            action_detail = f"select {elem['role']} '{elem['label']}' -> option #{act_res.get('selectedIndex')}"
+        else:
+            action_detail = f"click {elem['role']} '{elem['label']}'"
+
         info = StepInfo(
             screen_sig=next_screen_sig,
             num_elements=len(self._current_elements),
             dom_changed=dom_changed,
             new_state=new_state,
             new_failures=new_failures,
+            raw_failures=new_raw_failures,
             total_unique_states=len(self._visited_states),
             total_unique_failures=len(self._discovered_failures),
             seeded_bugs_hit=self.seeded_bugs_hit(),
             action_label=f"{elem['role']}:{elem['label']}",
+            action_detail=action_detail,
+            page_url=self._page.url,
         )
         return obs, mask, float(reward), done, info
 
@@ -503,4 +611,5 @@ class PlaywrightUIEnv:
         self._context.close()
         self._browser.close()
         self._pw.stop()
-        self._server.stop()
+        if self._server is not None:
+            self._server.stop()

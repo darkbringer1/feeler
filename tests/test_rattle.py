@@ -10,6 +10,8 @@ from rattle.env import FEATURE_DIM, MAX_ELEMENTS, PlaywrightUIEnv
 from rattle.eval import ALL_BENCHMARK_APPS
 from rattle.gen_app import generate_procedural_app
 from rattle.policy import CandidateScorerPolicy
+from rattle.scan import compare_reports, scan_url
+from rattle.server import LocalAppServer
 from rattle.train import compute_gae
 
 
@@ -206,3 +208,56 @@ def test_procedural_apps_load_cleanly_across_episodes() -> None:
             assert info.num_elements >= 2
     finally:
         env.close()
+
+
+def test_scan_url_and_compare_reports_diff(tmp_path) -> None:
+    # Serve two versions of a tiny HTML app: v1 has an uncaught click crash, v2 fixes it.
+    v1_html = """<!DOCTYPE html><html><body>
+      <a href="https://external.example.com/nope">External Link</a>
+      <button id="btn-run">Run Action</button>
+      <script>
+        document.getElementById('btn-run').onclick = () => { const x = null; return x.boom(); };
+      </script>
+    </body></html>"""
+    v2_html = """<!DOCTYPE html><html><body>
+      <a href="https://external.example.com/nope">External Link</a>
+      <button id="btn-run">Run Action</button>
+      <div id="out"></div>
+      <script>
+        document.getElementById('btn-run').onclick = () => { document.getElementById('out').textContent = 'ok'; };
+      </script>
+    </body></html>"""
+    (tmp_path / "v1.html").write_text(v1_html, encoding="utf-8")
+    (tmp_path / "v2.html").write_text(v2_html, encoding="utf-8")
+
+    server = LocalAppServer(tmp_path)
+    server.start()
+    try:
+        rep_v1 = scan_url(
+            url=server.url_for("v1"),
+            checkpoint=None,
+            episodes=1,
+            steps=5,
+            settle_ms=10,
+            label="v1",
+        )
+        rep_v2 = scan_url(
+            url=server.url_for("v2"),
+            checkpoint=None,
+            episodes=1,
+            steps=5,
+            settle_ms=10,
+            label="v2",
+        )
+    finally:
+        server.stop()
+
+    assert rep_v1["findings_count"] == 1
+    assert rep_v1["findings"][0]["kind"] == "pageerror"
+    assert len(rep_v1["findings"][0]["repro_steps"]) >= 1
+    assert rep_v2["findings_count"] == 0
+
+    diff = compare_reports(rep_v1, rep_v2)
+    assert len(diff["fixed"]) == 1
+    assert len(diff["regressions"]) == 0
+    assert len(diff["persisting"]) == 0

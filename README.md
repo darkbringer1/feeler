@@ -10,7 +10,7 @@ No hand-written E2E scripts. No screenshots or vision models. No per-click LLM b
 ![PyTorch](https://img.shields.io/badge/PyTorch-PPO-ee4c2c?style=flat-square)
 ![Playwright](https://img.shields.io/badge/Playwright-Chromium-2ead3b?style=flat-square)
 ![Policy Size](https://img.shields.io/badge/policy-204%20KB%20(50K%20params)-10b981?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-13%20passing-22c55e?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-14%20passing-22c55e?style=flat-square)
 
 </div>
 
@@ -50,6 +50,28 @@ Trained **only** on 500 procedurally generated SPAs (`checkpoints/rattle_proc_pp
 - **Kestrel Sprint Board (`apps/tasks.html`, 6 bugs):** Only agent to uncover **6/6** bugs, including the 4-step modal flow `modal_urgent_crash`.
 - **Cartwright Storefront (`apps/shop.html`, 8 bugs):** Cut wasted actions to **2.5%** (vs `Least-Clicked` `17.5%` and `Random` `23.7%`) and was the only agent to trigger `negative_qty_invariant`.
 - **Harbor Treasury (`apps/banking.html`, 7 bugs):** Hit **7/7** bugs and reached its 3rd bug in **16.0–22.1 steps** (vs `Least-Clicked` `26.4` and `Random` `49.9`).
+
+---
+
+## Real-world test: old vs. latest [`drawdb-io/drawdb`](https://github.com/drawdb-io/drawdb) (30K+ ★ React+Vite app)
+
+To test outside synthetic HTML, we pointed the exact same **204 KB checkpoint** (zero retraining, zero scripted selectors) at production builds of **drawDB** — comparing an older commit (`e6d29ed2`) against `main` (`1edeef1`) over 10 episodes × 90 steps (~75s on CPU, exploring **47–52 unique UI states/ep**):
+
+| Real runtime `pageerror` surfaced zero-shot | Old (`e6d29ed2`) | Latest `main` (`1edeef1`) | How `rattle` reached it |
+| --- | :---: | :---: | --- |
+| `Cannot read properties of null (reading 'run')` | Caught | **Gone** | `Types (1)` → `type_0` → `template` → `share_stroked` → `close` → `confirm` |
+| `TypeError: n is not iterable` | Caught | **Gone** | Zoom menu → `Fit window / Reset` → fill `Zoom` → landing page CTA |
+| `Cannot read properties of null (reading 'focus')` | Caught | **Still present** | Open `TreeSelect` → `Collapse the tree item` → click `id` node |
+| `Failed to execute 'writeText' on 'Clipboard'` *(unhandled rejection)* | — | **New in `main`** | Onboarding (`Generic` → `SQLite` → `Continue` → `Import from database`) → `Copy` without clipboard `.catch()` |
+
+*(Frontend-only local build also logged expected `Share` CORS/404 when drawDB's optional backend wasn't running.)*
+
+```bash
+# Scan any live localhost app and diff two versions
+uv run python -m rattle.scan --url http://127.0.0.1:4173/editor --episodes 10 --steps 90 --out old.json
+uv run python -m rattle.scan --url http://127.0.0.1:4174/editor --episodes 10 --steps 90 --out new.json
+uv run python -m rattle.scan --compare old.json new.json
+```
 
 ---
 
@@ -136,6 +158,7 @@ rattle/
 │   ├── policy.py       # 50K-param self-attention pointer actor-critic (PyTorch)
 │   ├── train.py        # Self-contained PPO + GAE trainer
 │   ├── eval.py         # Multi-app zero-shot benchmark harness
+│   ├── scan.py         # Live --url scanner with repro traces & --compare version diff
 │   ├── gen_app.py      # Procedural domain-randomized SPA generator
 │   └── server.py       # Embedded HTTP server + simulated 5xx API routes
 ├── apps/               # 4 held-out zero-shot benchmark SPAs (28 realistic bugs)
@@ -144,7 +167,7 @@ rattle/
 │   ├── crm.html        # CRM with 3-step wizard, bulk delete & pagination (7 bugs)
 │   └── banking.html    # Treasury with 6-step wire modal & flipping toggles (7 bugs)
 ├── tests/
-│   └── test_rattle.py  # 13 unit + Playwright integration tests
+│   └── test_rattle.py  # 14 unit + Playwright integration tests
 └── scripts/
     └── make_charts.py  # Generates docs/assets/*.svg from logged runs
 ```
@@ -155,7 +178,7 @@ rattle/
 
 - [x] Variable-size candidate-scoring PPO policy (50K params / 204 KB)
 - [x] Procedural domain-randomized SPA generator (wizards, forms, modals, bulk lists, toggles)
-- [x] 4-app held-out zero-shot benchmark suite (28 seeded bugs) + 13 `pytest` tests
+- [x] 4-app held-out zero-shot benchmark suite (28 seeded bugs) + 14 `pytest` tests
+- [x] CLI `--url` scanner (`rattle.scan`) with repro traces, React/Vue input support, clickable-card detection & `--compare` version diff (verified on `drawdb-io/drawdb`)
 - [ ] Rebalance failure-vs-novelty reward ratio to beat `Least-Clicked` on single-episode `Bugs/ep` as well as union coverage
-- [ ] CLI `--url` runner that attacks any live localhost web app and outputs minimal repro traces + error reports
 - [ ] Native macOS / iOS Accessibility (`AXUIElement` / Simulator) adapter sharing the same 28-feature policy contract
