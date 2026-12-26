@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cartwright Storefront</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; background: #f6f7f9; color: #181c24; }
+    header { display: flex; gap: 12px; align-items: center; padding: 12px 20px; background: #181c24; color: #fff; }
+    header button { background: #2c3444; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+    header button.active { background: #3b82f6; }
+    main { max-width: 920px; margin: 20px auto; padding: 0 20px; }
+    .card { background: #fff; border: 1px solid #dde2ea; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+    button { padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; }
+    button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+    button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    input, select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid #dde2ea; padding-bottom: 10px; margin-bottom: 14px; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; }
+    .modal { background: #fff; padding: 20px; border-radius: 10px; width: 380px; box-shadow: 0 12px 30px rgba(0,0,0,0.2); }
+    .muted { color: #64748b; font-size: 13px; }
+    .status { padding: 8px 12px; background: #eef2ff; border-radius: 6px; margin-top: 8px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Cartwright</strong>
+    <button id="nav-dashboard" data-route="dashboard">Dashboard</button>
+    <button id="nav-catalog" data-route="catalog">Catalog</button>
+    <button id="nav-cart" data-route="cart">Cart (<span id="cart-count">0</span>)</button>
+    <button id="nav-settings" data-route="settings">Settings</button>
+  </header>
+  <main id="app"></main>
+  <div id="modal-root"></div>
+
+  <script>
+    // Ground-truth bug tracker used ONLY by the benchmark evaluator, never by the RL policy.
+    window.__rattle_bugs = new Set();
+    function markBug(id) { window.__rattle_bugs.add(id); }
+
+    const PRODUCTS = [
+      { id: 'p1', name: 'Desk Lamp', status: 'active', cents: 4200 },
+      { id: 'p2', name: 'Mechanical Switch Pack', status: 'active', cents: 2900 },
+      { id: 'p3', name: 'Vintage Cable Kit', status: 'archived' }, // missing cents triggers bug
+    ];
+
+    const state = {
+      route: 'dashboard',
+      filterStatus: 'all',
+      sortBy: 'popular',
+      search: '',
+      cart: [],
+      coupon: '',
+      couponMsg: '',
+      shipping: 'standard',
+      address: '',
+      orderMsg: '',
+      settingsTab: 'general',
+      workspaceName: 'Studio',
+      notificationsOn: false,
+      settingsMsg: '',
+      upgradeStep: 0,
+      modal: null,
+      confirmArchive: false,
+      deleteMsg: '',
+      restockDone: false,
+    };
+
+    function render() {
+      document.getElementById('cart-count').textContent = state.cart.reduce((s, i) => s + i.qty, 0);
+      document.querySelectorAll('header button[data-route]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.route === state.route);
+      });
+
+      const app = document.getElementById('app');
+      if (state.route === 'dashboard') {
+        app.innerHTML = `
+          <div class="card">
+            <h2>Store Overview</h2>
+            <p class="muted">Active items: 2 | Orders today: 14 | Restock queued: ${state.restockDone ? 'Yes' : 'No'}</p>
+            <div class="row">
+              <button id="btn-export-csv">Export CSV</button>
+              <button id="btn-open-restock" class="primary">Quick Restock</button>
+              <button id="btn-goto-catalog">Browse Catalog</button>
+            </div>
+          </div>
+        `;
+        // Bug 1: Dead CTA — clicking Export CSV literally changes nothing.
+        document.getElementById('btn-export-csv').onclick = () => {
+          markBug('dead_export_btn');
+        };
+        document.getElementById('btn-open-restock').onclick = () => {
+          state.modal = 'restock';
+          render();
+        };
+        document.getElementById('btn-goto-catalog').onclick = () => {
+          state.route = 'catalog';
+          render();
+        };
+      } else if (state.route === 'catalog') {
+        let items = PRODUCTS.filter(p => {
+          if (state.filterStatus !== 'all' && p.status !== state.filterStatus) return false;
+          if (state.search && !p.name.toLowerCase().includes(state.search.toLowerCase())) return false;
+          return true;
+        });
+        if (state.sortBy === 'price') {
+          items = [...items].sort((a, b) => {
+            if (a.cents === undefined || b.cents === undefined) {
+              markBug('filter_crash_combo');
+              // Real uncaught TypeError
+              return a.cents.toFixed(0) - b.cents.toFixed(0);
+            }
+            return a.cents - b.cents;
+          });
+        }
+        app.innerHTML = `
+          <div class="card">
+            <h2>Catalog</h2>
+            <div class="row">
+              <input id="input-search" type="text" placeholder="Search items" value="${state.search}" />
+              <select id="select-status" aria-label="Status filter">
+                <option value="all" ${state.filterStatus === 'all' ? 'selected' : ''}>All statuses</option>
+                <option value="active" ${state.filterStatus === 'active' ? 'selected' : ''}>Active</option>
+                <option value="archived" ${state.filterStatus === 'archived' ? 'selected' : ''}>Archived</option>
+              </select>
+              <select id="select-sort" aria-label="Sort order">
+                <option value="popular" ${state.sortBy === 'popular' ? 'selected' : ''}>Popular</option>
+                <option value="price" ${state.sortBy === 'price' ? 'selected' : ''}>Price Low-High</option>
+              </select>
+            </div>
+            ${items.map(p => `
+              <div class="row" style="justify-content:space-between;border-top:1px solid #eee;padding-top:8px;">
+                <span><strong>${p.name}</strong> <span class="muted">(${p.status})</span></span>
+                <button class="add-to-cart" data-id="${p.id}">Add to Cart</button>
+              </div>
+            `).join('') || '<p class="muted">No products match.</p>'}
+          </div>
+        `;
+        document.getElementById('input-search').oninput = (e) => { state.search = e.target.value; render(); };
+        document.getElementById('select-status').onchange = (e) => { state.filterStatus = e.target.value; render(); };
+        document.getElementById('select-sort').onchange = (e) => { state.sortBy = e.target.value; render(); };
+        app.querySelectorAll('.add-to-cart').forEach(btn => {
+          btn.onclick = () => {
+            const existing = state.cart.find(c => c.id === btn.dataset.id);
+            if (existing) existing.qty += 1;
+            else {
+              const prod = PRODUCTS.find(p => p.id === btn.dataset.id);
+              state.cart.push({ id: prod.id, name: prod.name, qty: 1 });
+            }
+            render();
+          };
+        });
+      } else if (state.route === 'cart') {
+        app.innerHTML = `
+          <div class="card">
+            <h2>Cart &amp; Checkout</h2>
+            ${state.cart.length === 0 ? '<p class="muted">Cart is empty. Add an item from Catalog.</p>' : state.cart.map((item, idx) => `
+              <div class="row" style="justify-content:space-between;border-bottom:1px solid #eee;padding-bottom:8px;">
+                <span>${item.name} — Qty: <strong>${item.qty}</strong></span>
+                <div class="row">
+                  <button class="qty-dec" data-idx="${idx}">-</button>
+                  <button class="qty-inc" data-idx="${idx}">+</button>
+                </div>
+              </div>
+            `).join('')}
+            <div class="row">
+              <input id="input-coupon" type="text" placeholder="Coupon code" value="${state.coupon}" />
+              <button id="btn-apply-coupon">Apply Coupon</button>
+            </div>
+            ${state.couponMsg ? `<div class="status">${state.couponMsg}</div>` : ''}
+            <div class="row">
+              <select id="select-shipping" aria-label="Shipping method">
+                <option value="standard" ${state.shipping === 'standard' ? 'selected' : ''}>Standard Shipping</option>
+                <option value="express" ${state.shipping === 'express' ? 'selected' : ''}>Express Shipping</option>
+              </select>
+              <input id="input-address" type="text" placeholder="Shipping address" value="${state.address}" />
+              <button id="btn-place-order" class="primary">Place Order</button>
+            </div>
+            ${state.orderMsg ? `<div class="status">${state.orderMsg}</div>` : ''}
+          </div>
+        `;
+        app.querySelectorAll('.qty-inc').forEach(btn => {
+          btn.onclick = () => { state.cart[+btn.dataset.idx].qty += 1; render(); };
+        });
+        app.querySelectorAll('.qty-dec').forEach(btn => {
+          btn.onclick = () => {
+            const item = state.cart[+btn.dataset.idx];
+            item.qty -= 1;
+            if (item.qty < 0) {
+              markBug('negative_qty_invariant');
+              console.error('Invariant violated: negative cart quantity', item.qty);
+            }
+            render();
+          };
+        });
+        document.getElementById('input-coupon').oninput = (e) => { state.coupon = e.target.value; };
+        document.getElementById('btn-apply-coupon').onclick = async () => {
+          if (!state.coupon.trim()) {
+            state.couponMsg = 'Enter a coupon code first.';
+            render();
+            return;
+          }
+          markBug('coupon_500');
+          const resp = await fetch('/api/coupon', { method: 'POST', body: state.coupon });
+          state.couponMsg = resp.ok ? 'Coupon applied!' : 'Coupon service unavailable (500).';
+          render();
+        };
+        document.getElementById('select-shipping').onchange = (e) => { state.shipping = e.target.value; render(); };
+        document.getElementById('input-address').oninput = (e) => { state.address = e.target.value; };
+        document.getElementById('btn-place-order').onclick = () => {
+          if (state.cart.length === 0) {
+            state.orderMsg = 'Add at least one item before checking out.';
+            render();
+            return;
+          }
+          if (!state.address.trim()) {
+            state.orderMsg = 'Shipping address is required.';
+            render();
+            return;
+          }
+          if (state.shipping === 'express') {
+            markBug('checkout_null_crash');
+            const quote = null;
+            state.orderMsg = quote.carrier.toUpperCase(); // uncaught TypeError
+            return;
+          }
+          state.cart = [];
+          state.orderMsg = 'Order placed via standard shipping.';
+          render();
+        };
+      } else if (state.route === 'settings') {
+        let tabBody = '';
+        if (state.settingsTab === 'general') {
+          tabBody = `
+            <div class="row">
+              <input id="input-workspace" type="text" placeholder="Workspace name" value="${state.workspaceName}" />
+              <label><input id="chk-notify" type="checkbox" ${state.notificationsOn ? 'checked' : ''} /> Enable alerts</label>
+              <button id="btn-save-settings" class="primary">Save Settings</button>
+            </div>
+            ${state.settingsMsg ? `<div class="status">${state.settingsMsg}</div>` : ''}
+          `;
+        } else if (state.settingsTab === 'billing') {
+          tabBody = state.upgradeStep === 0 ? `
+            <p>Current plan: <strong>Starter (Free)</strong></p>
+            <button id="btn-upgrade-pro" class="primary">Upgrade to Pro</button>
+          ` : `
+            <p>Pro Plan — $290/year. Ready to confirm?</p>
+            <div class="row">
+              <button id="btn-confirm-annual" class="primary">Confirm Annual Billing</button>
+              <button id="btn-cancel-upgrade">Back</button>
+            </div>
+          `;
+        } else if (state.settingsTab === 'danger') {
+          tabBody = `
+            <p class="muted">Permanently archive and remove this workspace.</p>
+            <button id="btn-delete-workspace" class="danger">Delete Workspace</button>
+          `;
+        }
+        app.innerHTML = `
+          <div class="card">
+            <h2>Settings</h2>
+            <div class="tabs" role="tablist">
+              <button role="tab" data-tab="general" class="${state.settingsTab === 'general' ? 'primary' : ''}">General</button>
+              <button role="tab" data-tab="billing" class="${state.settingsTab === 'billing' ? 'primary' : ''}">Billing</button>
+              <button role="tab" data-tab="danger" class="${state.settingsTab === 'danger' ? 'primary' : ''}">Danger Zone</button>
+            </div>
+            ${tabBody}
+          </div>
+        `;
+        app.querySelectorAll('[role=tab]').forEach(t => {
+          t.onclick = () => { state.settingsTab = t.dataset.tab; render(); };
+        });
+        if (state.settingsTab === 'general') {
+          document.getElementById('input-workspace').oninput = (e) => { state.workspaceName = e.target.value; };
+          document.getElementById('chk-notify').onchange = (e) => { state.notificationsOn = e.target.checked; render(); };
+          document.getElementById('btn-save-settings').onclick = () => {
+            if (!state.notificationsOn && state.workspaceName !== 'Studio') {
+              markBug('profile_save_race');
+              console.error('Failed to sync workspace preferences: notification channel uninitialized');
+              state.settingsMsg = 'Sync error occurred.';
+            } else {
+              state.settingsMsg = 'Saved workspace ' + state.workspaceName;
+            }
+            render();
+          };
+        } else if (state.settingsTab === 'billing') {
+          if (state.upgradeStep === 0) {
+            document.getElementById('btn-upgrade-pro').onclick = () => { state.upgradeStep = 1; render(); };
+          } else {
+            document.getElementById('btn-confirm-annual').onclick = () => {
+              markBug('deep_billing_crash');
+              // Real uncaught ReferenceError
+              return stripeSession.checkout('pro_annual');
+            };
+            document.getElementById('btn-cancel-upgrade').onclick = () => { state.upgradeStep = 0; render(); };
+          }
+        } else if (state.settingsTab === 'danger') {
+          document.getElementById('btn-delete-workspace').onclick = () => {
+            state.modal = 'delete';
+            state.confirmArchive = false;
+            render();
+          };
+        }
+      }
+
+      const modalRoot = document.getElementById('modal-root');
+      if (state.modal === 'restock') {
+        modalRoot.innerHTML = `
+          <div class="modal-backdrop" role="dialog" aria-modal="true">
+            <div class="modal">
+              <h3>Quick Restock</h3>
+              <p class="muted">Queue default inventory replenishment?</p>
+              <div class="row">
+                <button id="btn-confirm-restock" class="primary">Confirm Restock</button>
+                <button id="btn-close-restock">Close</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById('btn-confirm-restock').onclick = () => { state.restockDone = true; state.modal = null; render(); };
+        document.getElementById('btn-close-restock').onclick = () => { state.modal = null; render(); };
+      } else if (state.modal === 'delete') {
+        modalRoot.innerHTML = `
+          <div class="modal-backdrop" role="dialog" aria-modal="true">
+            <div class="modal">
+              <h3>Delete Workspace</h3>
+              <label><input id="chk-confirm-archive" type="checkbox" ${state.confirmArchive ? 'checked' : ''} /> Confirm archive before deleting</label>
+              ${state.deleteMsg ? `<div class="status">${state.deleteMsg}</div>` : ''}
+              <div class="row">
+                <button id="btn-confirm-delete" class="danger">Confirm Delete</button>
+                <button id="btn-cancel-delete">Cancel</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById('chk-confirm-archive').onchange = (e) => { state.confirmArchive = e.target.checked; state.deleteMsg = ''; render(); };
+        document.getElementById('btn-cancel-delete').onclick = () => {
+          if (state.confirmArchive) {
+            // Bug 8: Cancel becomes a dead button once checkbox is toggled
+            markBug('settings_modal_trap');
+            return;
+          }
+          state.modal = null;
+          state.deleteMsg = '';
+          render();
+        };
+        document.getElementById('btn-confirm-delete').onclick = () => {
+          if (!state.confirmArchive) {
+            state.deleteMsg = 'Check the confirmation box first.';
+            render();
+            return;
+          }
+          markBug('settings_modal_trap');
+          console.error('Delete endpoint rejected payload: missing csrf token');
+          state.modal = null;
+          state.deleteMsg = '';
+          render();
+        };
+      } else {
+        modalRoot.innerHTML = '';
+      }
+    }
+
+    document.querySelectorAll('header button[data-route]').forEach(btn => {
+      btn.onclick = () => { state.route = btn.dataset.route; render(); };
+    });
+
+    render();
+  </script>
+</body>
+</html>

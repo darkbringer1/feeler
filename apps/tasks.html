@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kestrel Sprint Board</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; display: flex; min-height: 100vh; background: #f8fafc; color: #0f172a; }
+    aside { width: 200px; background: #0f172a; color: #e2e8f0; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+    aside button { background: transparent; color: #e2e8f0; border: 1px solid #334155; padding: 9px 12px; border-radius: 6px; text-align: left; cursor: pointer; }
+    aside button.active { background: #1d4ed8; border-color: #1d4ed8; }
+    main { flex: 1; padding: 20px; }
+    .panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+    button { padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; }
+    button.primary { background: #0284c7; color: #fff; border-color: #0284c7; }
+    button.danger { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+    input, select { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; }
+    .modal { background: #fff; border-radius: 10px; padding: 20px; width: 380px; }
+    .msg { padding: 8px 12px; background: #f1f5f9; border-radius: 6px; font-size: 13px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <aside>
+    <strong>Kestrel</strong>
+    <button data-view="board">Sprint Board</button>
+    <button data-view="backlog">Backlog</button>
+    <button data-view="admin">Workspace Admin</button>
+  </aside>
+  <main id="content"></main>
+  <div id="overlay"></div>
+
+  <script>
+    window.__rattle_bugs = new Set();
+    function markBug(id) { window.__rattle_bugs.add(id); }
+
+    const state = {
+      view: 'board',
+      issues: [
+        { id: 1, title: 'Fix login redirect', priority: 'normal', assignee: 'alex', blocked: false },
+        { id: 2, title: 'Cache warm-up script', priority: 'high', assignee: 'unassigned', blocked: true },
+      ],
+      modal: null,
+      newTitle: '',
+      newPriority: 'normal',
+      issueMsg: '',
+      query: '',
+      assignee: 'anyone',
+      blockedOnly: false,
+      exportMsg: '',
+      adminTab: 'workflow',
+      webhookUrl: '',
+      webhookMsg: '',
+      archiveLoaded: false,
+    };
+
+    function render() {
+      document.querySelectorAll('aside button[data-view]').forEach(b => {
+        b.classList.toggle('active', b.dataset.view === state.view);
+      });
+
+      const root = document.getElementById('content');
+      if (state.view === 'board') {
+        root.innerHTML = `
+          <div class="panel">
+            <h2>Sprint 14 Board</h2>
+            <div class="row">
+              <button id="btn-new-issue" class="primary">+ New Issue</button>
+              <button id="btn-bulk-sync">Bulk Sync</button>
+            </div>
+            ${state.issues.map(i => `
+              <div class="row" style="justify-content:space-between;border-top:1px solid #f1f5f9;padding-top:8px;">
+                <span>#${i.id} <strong>${i.title}</strong> (${i.priority})</span>
+                <button class="toggle-block" data-id="${i.id}">${i.blocked ? 'Unblock' : 'Mark Blocked'}</button>
+              </div>
+            `).join('')}
+          </div>
+        `;
+        document.getElementById('btn-new-issue').onclick = () => {
+          state.modal = 'new-issue';
+          state.newTitle = '';
+          state.newPriority = 'normal';
+          render();
+        };
+        // Bug 1: dead button
+        document.getElementById('btn-bulk-sync').onclick = () => {
+          markBug('dead_bulk_sync');
+        };
+        root.querySelectorAll('.toggle-block').forEach(b => {
+          b.onclick = () => {
+            const item = state.issues.find(x => x.id === +b.dataset.id);
+            item.blocked = !item.blocked;
+            render();
+          };
+        });
+      } else if (state.view === 'backlog') {
+        if (state.blockedOnly && state.assignee === 'unassigned') {
+          markBug('blocked_unassigned_crash');
+          throw new RangeError('Invalid sprint index -1');
+        }
+        const filtered = state.issues.filter(i => {
+          if (state.blockedOnly && !i.blocked) return false;
+          if (state.assignee !== 'anyone' && i.assignee !== state.assignee) return false;
+          if (state.query && !i.title.toLowerCase().includes(state.query.toLowerCase())) return false;
+          return true;
+        });
+        root.innerHTML = `
+          <div class="panel">
+            <h2>Backlog Filters</h2>
+            <div class="row">
+              <input id="input-query" type="text" placeholder="Filter issues" value="${state.query}" />
+              <select id="select-assignee" aria-label="Assignee">
+                <option value="anyone" ${state.assignee === 'anyone' ? 'selected' : ''}>Anyone</option>
+                <option value="alex" ${state.assignee === 'alex' ? 'selected' : ''}>Alex</option>
+                <option value="unassigned" ${state.assignee === 'unassigned' ? 'selected' : ''}>Unassigned</option>
+              </select>
+              <label><input id="chk-blocked" type="checkbox" ${state.blockedOnly ? 'checked' : ''} /> Show blocked only</label>
+              <button id="btn-export-report">Export Report</button>
+            </div>
+            ${state.exportMsg ? `<div class="msg">${state.exportMsg}</div>` : ''}
+            <ul>${filtered.map(i => `<li>${i.title} — ${i.assignee}</li>`).join('') || '<li>No matches</li>'}</ul>
+          </div>
+        `;
+        document.getElementById('input-query').oninput = (e) => { state.query = e.target.value; };
+        document.getElementById('select-assignee').onchange = (e) => { state.assignee = e.target.value; render(); };
+        document.getElementById('chk-blocked').onchange = (e) => { state.blockedOnly = e.target.checked; render(); };
+        document.getElementById('btn-export-report').onclick = async () => {
+          if (!state.query.trim()) {
+            state.exportMsg = 'Enter a filter query to export.';
+            render();
+            return;
+          }
+          markBug('export_500');
+          const res = await fetch('/api/export?q=' + encodeURIComponent(state.query));
+          state.exportMsg = res.ok ? 'Export ready' : 'Export failed (500)';
+          render();
+        };
+      } else if (state.view === 'admin') {
+        let body = '';
+        if (state.adminTab === 'workflow') {
+          body = `<p>Default workflow: Backlog -> In Progress -> Done.</p>`;
+        } else if (state.adminTab === 'integrations') {
+          body = `
+            <div class="row">
+              <input id="input-webhook" type="url" placeholder="https://hooks.example.com/..." value="${state.webhookUrl}" />
+              <button id="btn-test-webhook" class="primary">Test Webhook</button>
+            </div>
+            ${state.webhookMsg ? `<div class="msg">${state.webhookMsg}</div>` : ''}
+          `;
+        } else if (state.adminTab === 'archive') {
+          body = !state.archiveLoaded ? `
+            <button id="btn-load-archive">Load 2025 Archive</button>
+          ` : `
+            <p>12 archived sprints loaded.</p>
+            <button id="btn-purge-archive" class="danger">Purge Archived Sprints</button>
+          `;
+        }
+        root.innerHTML = `
+          <div class="panel">
+            <h2>Workspace Admin</h2>
+            <div class="row" role="tablist">
+              <button role="tab" data-tab="workflow" class="${state.adminTab === 'workflow' ? 'primary' : ''}">Workflow</button>
+              <button role="tab" data-tab="integrations" class="${state.adminTab === 'integrations' ? 'primary' : ''}">Integrations</button>
+              <button role="tab" data-tab="archive" class="${state.adminTab === 'archive' ? 'primary' : ''}">Archive</button>
+            </div>
+            ${body}
+          </div>
+        `;
+        root.querySelectorAll('[role=tab]').forEach(t => {
+          t.onclick = () => { state.adminTab = t.dataset.tab; render(); };
+        });
+        if (state.adminTab === 'integrations') {
+          document.getElementById('input-webhook').oninput = (e) => { state.webhookUrl = e.target.value; };
+          document.getElementById('btn-test-webhook').onclick = () => {
+            if (!state.webhookUrl.trim()) {
+              state.webhookMsg = 'Provide a webhook URL first.';
+              render();
+              return;
+            }
+            markBug('webhook_console_err');
+            console.error('Webhook handshake failed: TLS mismatch');
+            state.webhookMsg = 'Handshake error.';
+            render();
+          };
+        } else if (state.adminTab === 'archive') {
+          if (!state.archiveLoaded) {
+            document.getElementById('btn-load-archive').onclick = () => { state.archiveLoaded = true; render(); };
+          } else {
+            document.getElementById('btn-purge-archive').onclick = () => { state.modal = 'confirm-purge'; render(); };
+          }
+        }
+      }
+
+      const overlay = document.getElementById('overlay');
+      if (state.modal === 'new-issue') {
+        overlay.innerHTML = `
+          <div class="modal-bg" role="dialog" aria-modal="true">
+            <div class="modal">
+              <h3>Create Issue</h3>
+              <div class="row">
+                <input id="input-issue-title" type="text" placeholder="Issue title" value="${state.newTitle}" />
+                <select id="select-priority" aria-label="Priority">
+                  <option value="normal" ${state.newPriority === 'normal' ? 'selected' : ''}>Normal</option>
+                  <option value="high" ${state.newPriority === 'high' ? 'selected' : ''}>High</option>
+                  <option value="urgent" ${state.newPriority === 'urgent' ? 'selected' : ''}>Urgent</option>
+                </select>
+              </div>
+              <div class="row">
+                <button id="btn-create-issue" class="primary">Create Issue</button>
+                <button id="btn-close-issue">Cancel</button>
+              </div>
+              ${state.issueMsg ? `<div class="msg">${state.issueMsg}</div>` : ''}
+            </div>
+          </div>
+        `;
+        document.getElementById('input-issue-title').oninput = (e) => { state.newTitle = e.target.value; };
+        document.getElementById('select-priority').onchange = (e) => { state.newPriority = e.target.value; };
+        document.getElementById('btn-close-issue').onclick = () => { state.modal = null; state.issueMsg = ''; render(); };
+        document.getElementById('btn-create-issue').onclick = () => {
+          if (!state.newTitle.trim()) {
+            state.issueMsg = 'Enter an issue title first.';
+            render();
+            return;
+          }
+          if (state.newPriority === 'urgent') {
+            markBug('modal_urgent_crash');
+            const pagerDutyHook = {};
+            pagerDutyHook.notify(state.newTitle); // uncaught TypeError
+            return;
+          }
+          state.issues.push({
+            id: state.issues.length + 1,
+            title: state.newTitle.trim(),
+            priority: state.newPriority,
+            assignee: 'unassigned',
+            blocked: false,
+          });
+          state.modal = null;
+          render();
+        };
+      } else if (state.modal === 'confirm-purge') {
+        overlay.innerHTML = `
+          <div class="modal-bg" role="dialog" aria-modal="true">
+            <div class="modal">
+              <h3>Purge Archived Sprints</h3>
+              <p>This cannot be undone.</p>
+              <div class="row">
+                <button id="btn-confirm-purge" class="danger">Confirm Purge</button>
+                <button id="btn-cancel-purge">Cancel</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById('btn-cancel-purge').onclick = () => { state.modal = null; render(); };
+        document.getElementById('btn-confirm-purge').onclick = () => {
+          markBug('deep_purge_crash');
+          const archiveStore = {};
+          archiveStore.purgeAll(); // uncaught TypeError
+        };
+      } else {
+        overlay.innerHTML = '';
+      }
+    }
+
+    document.querySelectorAll('aside button[data-view]').forEach(b => {
+      b.onclick = () => { state.view = b.dataset.view; render(); };
+    });
+
+    render();
+  </script>
+</body>
+</html>

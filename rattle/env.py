@@ -1,0 +1,487 @@
+"""Playwright-backed RL environment over structured DOM/Accessibility features."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from playwright.sync_api import Browser, Page, Playwright, sync_playwright
+
+from rattle.server import LocalAppServer
+
+FEATURE_DIM = 28
+MAX_ELEMENTS = 48
+
+_EXTRACT_JS = """
+() => {
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+
+  const modals = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'))
+    .filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  const inModal = modals.length > 0;
+  const root = inModal ? modals[modals.length - 1] : document.body;
+
+  const selector = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="checkbox"]';
+  const rawNodes = Array.from(root.querySelectorAll(selector));
+
+  const visibleNodes = [];
+  for (const el of rawNodes) {
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    if (el.disabled) continue;
+    visibleNodes.push({ el, r });
+  }
+
+  // Track which parent containers currently hold an empty text input or unmodified select.
+  const containerHasUnfilled = new Set();
+  for (const { el } of visibleNodes) {
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    const isEmptyText = (tag === 'input' && !['checkbox', 'radio', 'button', 'submit'].includes(type) && !(el.value || '').trim())
+      || (tag === 'textarea' && !(el.value || '').trim());
+    const isDefaultSelect = tag === 'select' && el.selectedIndex === 0 && el.options.length > 1;
+    const isUnchecked = tag === 'input' && type === 'checkbox' && !el.checked;
+    if (isEmptyText || isDefaultSelect || isUnchecked) {
+      const container = el.closest('.modal, .card, .panel, form, main') || root;
+      containerHasUnfilled.add(container);
+    }
+  }
+
+  const elements = [];
+  document.querySelectorAll('[data-rattle-idx]').forEach(el => el.removeAttribute('data-rattle-idx'));
+  for (let i = 0; i < visibleNodes.length; i++) {
+    const { el, r } = visibleNodes[i];
+    el.setAttribute('data-rattle-idx', String(i));
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    const roleAttr = (el.getAttribute('role') || '').toLowerCase();
+
+    let role = 'other';
+    if (roleAttr === 'tab') role = 'tab';
+    else if (tag === 'button' || roleAttr === 'button' || (tag === 'input' && ['button', 'submit'].includes(type))) role = 'button';
+    else if (tag === 'a') role = 'link';
+    else if (tag === 'select') role = 'select';
+    else if ((tag === 'input' && type === 'checkbox') || roleAttr === 'checkbox') role = 'checkbox';
+    else if (tag === 'input' || tag === 'textarea') role = 'text_input';
+
+    const label = (
+      el.innerText ||
+      el.getAttribute('aria-label') ||
+      el.getAttribute('placeholder') ||
+      el.closest('label')?.innerText ||
+      el.id ||
+      ''
+    ).trim().replace(/\\s+/g, ' ').slice(0, 64);
+
+    const cls = (el.className || '').toString().toLowerCase();
+    const lowerLabel = label.toLowerCase();
+
+    const isPrimary = cls.includes('primary') || /submit|save|confirm|place|create|apply|upgrade|test|order|export|purge|delete/.test(lowerLabel);
+    const isDanger = cls.includes('danger') || /delete|purge|remove|destroy|danger/.test(lowerLabel);
+    const isCancel = /cancel|close|back/.test(lowerLabel);
+    const isNav = Boolean(el.closest('header, nav, aside')) || role === 'tab';
+    const isActive = cls.includes('active') || el.getAttribute('aria-selected') === 'true' || Boolean(el.checked);
+
+    let isEmptyInput = false;
+    let valueStr = '';
+    if (role === 'text_input') {
+      valueStr = (el.value || '').trim();
+      isEmptyInput = valueStr.length === 0;
+    } else if (role === 'select') {
+      valueStr = String(el.selectedIndex);
+      isEmptyInput = el.selectedIndex === 0 && el.options.length > 1;
+    } else if (role === 'checkbox') {
+      valueStr = el.checked ? '1' : '0';
+      isEmptyInput = !el.checked;
+    }
+
+    const container = el.closest('.modal, .card, .panel, form, main') || root;
+    const hasUnfilledSibling = (role === 'button') && containerHasUnfilled.has(container);
+
+    const normLabel = lowerLabel.replace(/\\d+/g, '#');
+    const sig = [
+      inModal ? 'M' : 'P',
+      role,
+      el.id || '',
+      el.dataset.route || el.dataset.view || el.dataset.tab || el.dataset.id || '',
+      normLabel.slice(0, 32),
+    ].join('|');
+
+    elements.push({
+      idx: i,
+      sig,
+      role,
+      tag,
+      inputType: type,
+      label,
+      value: valueStr,
+      placeholder: (el.getAttribute('placeholder') || ''),
+      cx: (r.left + r.width * 0.5) / vw,
+      cy: (r.top + r.height * 0.5) / vh,
+      w: Math.min(r.width / vw, 1.0),
+      h: Math.min(r.height / vh, 1.0),
+      isPrimary,
+      isDanger,
+      isCancel,
+      isNav,
+      inModal,
+      isEmptyInput,
+      isActive,
+      hasUnfilledSibling,
+    });
+  }
+
+  const heading = (root.querySelector('h1, h2, h3')?.innerText || '').trim().slice(0, 64);
+  // Normalize positive integers to '#' so counter widgets (e.g., Cart (1)->Cart (2)) cannot be farmed for fake novel states.
+  const rawBodyText = (root.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 600);
+  const normBodyText = rawBodyText.replace(/(?<!-)\\b[1-9]\\d*\\b/g, '#');
+  const elemStateDigest = elements.map(e => {
+    const normVal = e.role === 'text_input' ? (e.isEmptyInput ? '0' : '1') : e.value;
+    return `${e.sig}=${normVal}:${e.isActive ? 1 : 0}`;
+  }).join(';');
+
+  return {
+    inModal,
+    heading,
+    url: window.location.href,
+    domDigest: `${inModal}|${heading}|${normBodyText}|${elemStateDigest}`,
+    rawDigest: `${inModal}|${heading}|${rawBodyText}|${elements.map(e => `${e.sig}=${e.value}:${e.isActive ? 1 : 0}`).join(';')}`,
+    elements,
+  };
+}
+"""
+
+_ACT_JS = """
+({ idx, role, inputType, placeholder, currentValue }) => {
+  const el = document.querySelector(`[data-rattle-idx="${idx}"]`);
+  if (!el) return { ok: false, reason: 'missing' };
+
+  if (role === 'text_input') {
+    const ph = (placeholder || '').toLowerCase();
+    let val = 'rattle-test';
+    if (inputType === 'url' || ph.includes('http') || ph.includes('url')) {
+      val = 'https://hooks.example.test/rattle';
+    } else if (ph.includes('coupon') || ph.includes('code')) {
+      val = 'SAVE20';
+    } else if (ph.includes('address')) {
+      val = '42 Market St';
+    } else if (ph.includes('search') || ph.includes('filter')) {
+      val = 'a';
+    } else if (currentValue && currentValue === 'rattle-test') {
+      val = 'rattle-alt';
+    }
+    el.focus();
+    el.value = val;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { ok: true, kind: 'fill', val };
+  }
+
+  if (role === 'select') {
+    if (el.options && el.options.length > 0) {
+      el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true, kind: 'select', selectedIndex: el.selectedIndex };
+    }
+    return { ok: false, reason: 'no_options' };
+  }
+
+  el.click();
+  return { ok: true, kind: 'click' };
+}
+"""
+
+_ROLES = ("button", "link", "text_input", "checkbox", "select", "tab", "other")
+_ROLE_TO_IDX = {r: i for i, r in enumerate(_ROLES)}
+
+
+@dataclass
+class StepInfo:
+    screen_sig: str
+    num_elements: int
+    dom_changed: bool
+    new_state: bool
+    new_failures: list[str]
+    total_unique_states: int
+    total_unique_failures: int
+    seeded_bugs_hit: set[str]
+    action_label: str
+
+
+@dataclass
+class ElementStats:
+    clicks: int = 0
+    changes: int = 0
+    last_step: int = -10_000
+
+
+class PlaywrightUIEnv:
+    """Fast Playwright UI environment exposing app-agnostic element features and valid-element actions."""
+
+    def __init__(
+        self,
+        app_name: str = "shop",
+        apps_dir: Path | None = None,
+        max_steps: int = 60,
+        max_elements: int = MAX_ELEMENTS,
+    ) -> None:
+        self.app_name = app_name
+        self.apps_dir = apps_dir or (Path(__file__).resolve().parent.parent / "apps")
+        self.max_steps = max_steps
+        self.max_elements = max_elements
+
+        self._server = LocalAppServer(self.apps_dir)
+        self._server.start()
+        self._url = self._server.url_for(app_name)
+
+        self._pw: Playwright = sync_playwright().start()
+        self._browser: Browser = self._launch_browser()
+        self._context = self._browser.new_context(viewport={"width": 1280, "height": 720})
+        self._page: Page = self._context.new_page()
+
+        self._step_failures: list[str] = []
+        self._step_http_requests: int = 0
+        self._attach_listeners()
+
+        # Episode state
+        self._step_idx = 0
+        self._visited_states: dict[str, int] = {}
+        self._elem_stats: dict[str, ElementStats] = {}
+        self._seen_elem_sigs: set[str] = set()
+        self._prev_elem_sigs: set[str] = set()
+        self._discovered_failures: set[str] = set()
+        self._last_action_changed = False
+        self._current_snapshot: dict[str, Any] = {}
+        self._current_elements: list[dict[str, Any]] = []
+        self._current_screen_sig: str = ""
+
+    def _launch_browser(self) -> Browser:
+        try:
+            return self._pw.chromium.launch(headless=True)
+        except Exception:
+            cache = Path.home() / "Library" / "Caches" / "ms-playwright"
+            candidates = sorted(
+                cache.glob("chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell"),
+                reverse=True,
+            )
+            for exe in candidates:
+                try:
+                    return self._pw.chromium.launch(headless=True, executable_path=str(exe))
+                except Exception:
+                    continue
+            return self._pw.chromium.launch(headless=True, channel="chrome")
+
+    def _attach_listeners(self) -> None:
+        def on_pageerror(err: Exception) -> None:
+            msg = str(err).splitlines()[0][:120]
+            self._step_failures.append(f"pageerror:{msg}")
+
+        def on_console(msg: Any) -> None:
+            if msg.type == "error":
+                text = msg.text.splitlines()[0][:120]
+                # Deduplicate repeated errors that only differ by numeric values (e.g. qty -1, -2).
+                import re
+                norm = re.sub(r"-?\d+", "#", text)
+                self._step_failures.append(f"console:{norm}")
+
+        def on_response(resp: Any) -> None:
+            self._step_http_requests += 1
+            if resp.status >= 500:
+                path = resp.url.split("?")[0].replace(self._server.base_url, "")
+                self._step_failures.append(f"http{resp.status}:{path}")
+
+        self._page.on("pageerror", on_pageerror)
+        self._page.on("console", on_console)
+        self._page.on("response", on_response)
+
+    def _hash_digest(self, digest: str) -> str:
+        return hashlib.sha1(digest.encode("utf-8")).hexdigest()[:16]
+
+    def _observe(self) -> tuple[np.ndarray, np.ndarray]:
+        snap = self._page.evaluate(_EXTRACT_JS)
+        self._current_snapshot = snap
+        elems = snap["elements"][: self.max_elements]
+        self._current_elements = elems
+        self._current_screen_sig = self._hash_digest(snap["domDigest"])
+
+        visits = self._visited_states.get(self._current_screen_sig, 0)
+        if visits == 0:
+            self._visited_states[self._current_screen_sig] = 1
+
+        curr_sigs = {e["sig"] for e in elems}
+        obs = np.zeros((self.max_elements, FEATURE_DIM), dtype=np.float32)
+        mask = np.zeros((self.max_elements,), dtype=np.bool_)
+
+        screen_visit_feat = min(math.log1p(self._visited_states.get(self._current_screen_sig, 1)) / 3.0, 1.0)
+        in_modal_feat = 1.0 if snap["inModal"] else 0.0
+        step_ratio = self._step_idx / max(self.max_steps, 1)
+        last_changed_feat = 1.0 if self._last_action_changed else 0.0
+
+        for i, e in enumerate(elems):
+            mask[i] = True
+            sig = e["sig"]
+            st = self._elem_stats.get(sig)
+            clicks = st.clicks if st else 0
+            never_clicked = 1.0 if clicks == 0 else 0.0
+            recency = (1.0 / (1.0 + max(0, self._step_idx - st.last_step))) if (st and clicks > 0) else 0.0
+            change_rate = (st.changes / clicks) if (st and clicks > 0) else 0.5
+            is_newly_appeared = 1.0 if (self._step_idx > 0 and sig not in self._seen_elem_sigs) else 0.0
+
+            role_idx = _ROLE_TO_IDX.get(e["role"], _ROLE_TO_IDX["other"])
+            obs[i, role_idx] = 1.0
+            obs[i, 7] = float(e["cx"])
+            obs[i, 8] = float(e["cy"])
+            obs[i, 9] = float(e["w"])
+            obs[i, 10] = float(e["h"])
+            obs[i, 11] = 1.0 if e["isPrimary"] else 0.0
+            obs[i, 12] = 1.0 if e["isDanger"] else 0.0
+            obs[i, 13] = 1.0 if e["isCancel"] else 0.0
+            obs[i, 14] = 1.0 if e["isNav"] else 0.0
+            obs[i, 15] = 1.0 if e["inModal"] else 0.0
+            obs[i, 16] = 1.0 if e["isEmptyInput"] else 0.0
+            obs[i, 17] = 1.0 if e["isActive"] else 0.0
+            obs[i, 18] = 1.0 if e["hasUnfilledSibling"] else 0.0
+            obs[i, 19] = min(math.log1p(clicks) / 3.0, 1.0)
+            obs[i, 20] = never_clicked
+            obs[i, 21] = recency
+            obs[i, 22] = change_rate
+            obs[i, 23] = is_newly_appeared
+            obs[i, 24] = screen_visit_feat
+            obs[i, 25] = in_modal_feat
+            obs[i, 26] = step_ratio
+            obs[i, 27] = last_changed_feat
+
+        self._seen_elem_sigs.update(curr_sigs)
+        self._prev_elem_sigs = curr_sigs
+        return obs, mask
+
+    def reset(self) -> tuple[np.ndarray, np.ndarray]:
+        self._step_idx = 0
+        self._visited_states.clear()
+        self._elem_stats.clear()
+        self._seen_elem_sigs.clear()
+        self._prev_elem_sigs.clear()
+        self._discovered_failures.clear()
+        self._last_action_changed = False
+        self._step_failures.clear()
+        self._step_http_requests = 0
+
+        self._page.goto(self._url, wait_until="domcontentloaded")
+        return self._observe()
+
+    def current_elements(self) -> list[dict[str, Any]]:
+        return self._current_elements
+
+    def element_click_counts(self) -> list[int]:
+        return [self._elem_stats.get(e["sig"], ElementStats()).clicks for e in self._current_elements]
+
+    def seeded_bugs_hit(self) -> set[str]:
+        """Ground-truth benchmark metric ONLY — never fed to the policy or reward."""
+        bugs = self._page.evaluate("() => Array.from(window.__rattle_bugs || [])")
+        return set(bugs)
+
+    def step(self, action_idx: int) -> tuple[np.ndarray, np.ndarray, float, bool, StepInfo]:
+        assert 0 <= action_idx < len(self._current_elements), f"Invalid action {action_idx}"
+        elem = self._current_elements[action_idx]
+        sig = elem["sig"]
+        prev_screen_sig = self._current_screen_sig
+        prev_raw_digest = self._current_snapshot["rawDigest"]
+
+        self._step_failures.clear()
+        self._step_http_requests = 0
+
+        was_never_clicked = sig not in self._elem_stats
+
+        self._page.evaluate(
+            _ACT_JS,
+            {
+                "idx": elem["idx"],
+                "role": elem["role"],
+                "inputType": elem["inputType"],
+                "placeholder": elem["placeholder"],
+                "currentValue": elem["value"],
+            },
+        )
+        # Allow microtasks / local fetch() callbacks to settle.
+        self._page.wait_for_timeout(5)
+
+        self._step_idx += 1
+
+        # Peek updated DOM before finalizing features so we know if DOM changed.
+        next_snap = self._page.evaluate(_EXTRACT_JS)
+        next_digest = next_snap["domDigest"]
+        next_screen_sig = self._hash_digest(next_digest)
+        dom_changed = next_snap["rawDigest"] != prev_raw_digest
+
+        # Detect dead interactive control: non-active button/link that produces zero DOM, network, or error effect.
+        is_dead_control = (
+            not dom_changed
+            and self._step_http_requests == 0
+            and not self._step_failures
+            and elem["role"] in ("button", "link")
+            and not elem["isActive"]
+            and not elem["isNav"]
+        )
+        if is_dead_control:
+            self._step_failures.append(f"dead:{sig}")
+
+        # Update element interaction stats.
+        st = self._elem_stats.setdefault(sig, ElementStats())
+        st.clicks += 1
+        st.last_step = self._step_idx
+        if dom_changed:
+            st.changes += 1
+        self._last_action_changed = dom_changed
+
+        # Compute purely browser-derived rewards.
+        reward = -0.04
+
+        new_state = next_screen_sig not in self._visited_states
+        self._visited_states[next_screen_sig] = self._visited_states.get(next_screen_sig, 0) + 1
+        if new_state:
+            reward += 1.0
+        elif was_never_clicked and dom_changed:
+            reward += 0.35
+
+        new_failures: list[str] = []
+        for f in self._step_failures:
+            if f not in self._discovered_failures:
+                self._discovered_failures.add(f)
+                new_failures.append(f)
+                # Real runtime crashes / 5xx / console errors get highest reward; dead controls get a meaningful bonus too.
+                reward += 1.8 if f.startswith("dead:") else 3.0
+
+        if not dom_changed and not new_failures:
+            reward -= 0.20
+
+        obs, mask = self._observe()
+        done = self._step_idx >= self.max_steps or not bool(mask.any())
+
+        info = StepInfo(
+            screen_sig=next_screen_sig,
+            num_elements=len(self._current_elements),
+            dom_changed=dom_changed,
+            new_state=new_state,
+            new_failures=new_failures,
+            total_unique_states=len(self._visited_states),
+            total_unique_failures=len(self._discovered_failures),
+            seeded_bugs_hit=self.seeded_bugs_hit(),
+            action_label=f"{elem['role']}:{elem['label']}",
+        )
+        return obs, mask, float(reward), done, info
+
+    def close(self) -> None:
+        self._context.close()
+        self._browser.close()
+        self._pw.stop()
+        self._server.stop()
