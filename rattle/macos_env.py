@@ -28,11 +28,11 @@ _RUNTIME_ERR_RE = re.compile(
 
 # Blocked when safe_mode=True (default for live --pid / --bundle-id scans on real user apps).
 _SAFE_BLOCKLIST_RE = re.compile(
-    r"\b(delete|remove|erase|wipe|reset|clear all|trash|archive|hide this|sign out|log out|logout|unsubscribe|"
+    r"(delete|remove|erase|wipe|reset|clear all|trash|archive|hide this|sign out|log out|logout|unsubscribe|"
     r"subscribe|purchase|buy|pay|upgrade|cancel subscription|delete account|uninstall|restore purchases|"
-    r"restart|relaunch|yeniden başlat|quit|"
-    r"open in safari|open link|share|export|import|"
-    r"continue with apple|sign in with apple|privacy policy|terms of use|terms of service)\b",
+    r"restart|relaunch|quit|open in safari|open link|\bshare\b|export|import|"
+    r"continue with apple|sign in with apple|privacy policy|terms of use|terms of service|"
+    r"paylaş|sil|kaldır|sıfırla|çıkış|abone|satın|dışa aktar|içe aktar|yeniden başlat|gizle|arşivle|tarayıcıda aç)",
     re.IGNORECASE,
 )
 

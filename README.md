@@ -9,7 +9,8 @@ No hand-written E2E scripts. No screenshots or vision models. No per-click LLM b
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?style=flat-square)
 ![PyTorch](https://img.shields.io/badge/PyTorch-PPO-ee4c2c?style=flat-square)
 ![Playwright](https://img.shields.io/badge/Playwright-Chromium-2ead3b?style=flat-square)
-![macOS AX](https://img.shields.io/badge/macOS-AXUIElement%20Swift-0ea5e9?style=flat-square)
+![macOS AX](https://img.shields.io/badge/macOS-AXUIElement-0ea5e9?style=flat-square)
+![iOS XCUITest](https://img.shields.io/badge/iOS-XCUITest%20Simulator-6366f1?style=flat-square)
 ![Policy Size](https://img.shields.io/badge/policy-204%20KB%20(50K%20params)-10b981?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-17%20passing-22c55e?style=flat-square)
 
@@ -53,31 +54,49 @@ Trained **only** on 600 procedurally generated SPAs (`checkpoints/rattle_proc_pp
 
 ---
 
-## Real-world test: old vs. latest [`drawdb-io/drawdb`](https://github.com/drawdb-io/drawdb) (30K+ ★ React+Vite app)
+## Real-world runs (one 204 KB web-trained policy across Web · macOS · iOS)
 
-To test outside synthetic HTML, we pointed the exact same **204 KB checkpoint** (zero retraining, zero scripted selectors) at production builds of **drawDB** — comparing an older commit (`e6d29ed2`) against `main` (`1edeef1`) over 10 episodes × 90 steps (~75s on CPU, exploring **47–52 unique UI states/ep**):
+Every result below used the **exact same 204 KB checkpoint** (`checkpoints/rattle_proc_ppo.pt`), trained exclusively on 600 synthetic procedural HTML pages — **zero retraining and zero hand-written selectors** on any target app. Full logs live in [docs/findings.md](docs/findings.md).
 
-| Real runtime `pageerror` surfaced zero-shot | Old (`e6d29ed2`) | Latest `main` (`1edeef1`) | How `rattle` reached it |
+### 1. Real-world Web: old vs. latest [`drawdb-io/drawdb`](https://github.com/drawdb-io/drawdb) (30K+ ★ React+Vite app)
+
+Production builds of **drawDB** compared at an older commit (`e6d29ed2`) vs. latest `main` (`1edeef1`), 10 episodes × 90 steps (~75s on CPU, **47–52 unique UI states/ep**):
+
+| Real runtime `pageerror` surfaced zero-shot | Old (`e6d29ed2`) | Latest `main` (`1edeef1`) | Repro path `rattle` discovered |
 | --- | :---: | :---: | --- |
 | `Cannot read properties of null (reading 'run')` | Caught | **Gone** | `Types (1)` → `type_0` → `template` → `share_stroked` → `close` → `confirm` |
-| `TypeError: n is not iterable` | Caught | **Gone** | Zoom menu → `Fit window / Reset` → fill `Zoom` → landing page CTA |
+| `TypeError: n is not iterable` | Caught | **Gone** | Zoom menu → `Fit window / Reset` → fill `Zoom` → landing CTA |
 | `Cannot read properties of null (reading 'focus')` | Caught | **Still present** | Open `TreeSelect` → `Collapse the tree item` → click `id` node |
-| `Failed to execute 'writeText' on 'Clipboard'` *(unhandled rejection)* | — | **New in `main`** | Onboarding (`Generic` → `SQLite` → `Continue` → `Import from database`) → `Copy` without clipboard `.catch()` |
+| `Failed to execute 'writeText' on 'Clipboard'` *(unhandled rejection)* | — | **New in `main`** | Onboarding (`Generic` → `SQLite` → `Continue` → `Import from database`) → `Copy` without `.catch()` |
 
 *(Frontend-only local build also logged expected `Share` CORS/404 when drawDB's optional backend wasn't running.)*
 
 ```bash
-# Scan any live localhost app and diff two versions
 uv run python -m rattle.scan --url http://127.0.0.1:4173/editor --episodes 10 --steps 90 --out old.json
 uv run python -m rattle.scan --url http://127.0.0.1:4174/editor --episodes 10 --steps 90 --out new.json
 uv run python -m rattle.scan --compare old.json new.json
 ```
 
----
+### 2. Real-world macOS & iOS: Glean (`com.dogukaank.glean`, SwiftUI)
 
-## Cross-platform sim-to-real: Web-trained PPO → Native macOS SwiftUI (zero-shot)
+Ran zero-shot with `--safe` mode (blocking destructive, billing, auth, restart, and external links) on both **Glean for Mac** (via our 145 KB Swift `AXUIElement` bridge) and **Glean for iOS** (via our official Apple `XCUITest` HTTP bridge on `iPhone 17 Pro` Simulator, iOS 27):
 
-Because `rattle`'s 28-feature vector is platform-agnostic, we built a **145 KB Swift `AXUIElement` JSON-RPC bridge** (`native/rattle-ax/main.swift`) and dropped the **exact same web-trained 204 KB checkpoint** — with **zero macOS training** — onto a real native SwiftUI macOS app (`native/DemoApp/main.swift`, 5 seeded bugs including `TextField`s, `Picker`, `Toggle`, `.sheet` modals, and a real `fatalError()` `SIGTRAP` crash):
+| Platform | Adapter | Run | Coverage | Real UI findings surfaced zero-shot |
+| --- | --- | --- | --- | --- |
+| **macOS** (iPad-on-Mac) | `native/rattle-ax` (`AXUIElement`) | 46 actions in **8.0s** | **26 unique states** across all 5 tabs (`Home`, `Search`, `Capture`, `Unsorted`, `Settings`) + `More` menu | Caught dead iOS-on-Mac `Dismiss keyboard` button (`glean.keyboard.dismiss`) on `Search`; flagged `Mark this save as reviewed` no-op on `Unsorted` |
+| **iOS Simulator** (`iPhone 17 Pro`) | `native/rattle-ios` (`XCUITest`) | 20 taps in **35.8s** | **16 unique states** (**80% novelty**, 5% waste) across `Explore`, `See all`, `Settings`, `Unsorted`, `More` menu, `Capture`, `Home`, paywall open & `Close` | `Mark this save as reviewed` worked on iOS (vs no-op on macOS); flagged `Refresh subscription` (`arrow.clockwise`) producing no visible UI feedback |
+
+```bash
+# macOS (attaches safely to any running macOS or iPad-on-Mac app)
+uv run python -m rattle.scan_macos --pid $(pgrep -x Glean | head -n 1) --safe --verbose
+
+# iOS Simulator (official Apple XCUITest bridge — works on Xcode 26/27, zero private frameworks)
+uv run python -m rattle.scan_ios --bundle-id com.dogukaank.glean --udid <BOOTED_SIM_UDID> --verbose
+```
+
+### 3. Cross-platform sim-to-real benchmark: Web PPO → Native macOS SwiftUI (`LedgerMac`)
+
+Controlled benchmark dropping the **web-trained 204 KB checkpoint** (zero macOS training) onto a native SwiftUI app (`native/DemoApp/main.swift`, 5 seeded bugs including `TextField`s, `Picker`, `Toggle`, `.sheet`, and a real `fatalError()` `SIGTRAP` crash):
 
 | Agent on native SwiftUI `LedgerMac` (6 eps × 45 steps) | Mean Reward | Mean States | Bugs / ep | Wasted % |
 | --- | ---: | ---: | ---: | ---: |
@@ -85,12 +104,11 @@ Because `rattle`'s 28-feature vector is platform-agnostic, we built a **145 KB S
 | Least-Clicked Heuristic | 23.98 | 18.7 | 3.50 | 4.8% |
 | **Web-Trained Rattle PPO (`t=0.5`, 0-shot)** | **27.62** | **25.5** | **3.50** | **2.6%** |
 
-Zero-shot from HTML to SwiftUI, the web-trained policy explored **+36% more native UI states** than `Least-Clicked`, cut wasted actions nearly in half (**2.6%** vs `4.8%`), beat `Random Monkey` **2.6×** on bugs/ep, and navigated SwiftUI `TextField` → `Picker` → `Button` and `.sheet` → `Toggle` → `fatalError()` (`SIGTRAP`) crash flows out of the box.
+Zero-shot from HTML to SwiftUI, the web-trained policy explored **+36% more native UI states** than `Least-Clicked`, cut wasted actions nearly in half (**2.6%** vs `4.8%`), beat `Random Monkey` **2.6×** on bugs/ep, and triggered the real Swift `fatalError()` (`SIGTRAP`) in **7 steps** (4.0s).
 
 ```bash
-make eval-macos                                                # zero-shot Web->macOS benchmark on LedgerMac
-uv run python -m rattle.scan_macos --crash-on-wipe             # live scan with real Swift SIGTRAP crash capture
-uv run python -m rattle.scan_macos --pid <MACOS_APP_PID>       # attach to any running macOS app via AXUIElement
+make eval-macos                                          # zero-shot Web->macOS benchmark on LedgerMac
+uv run python -m rattle.scan_macos --crash-on-wipe       # live scan with real Swift SIGTRAP crash capture
 ```
 
 ---
@@ -109,7 +127,7 @@ Every episode of `make train-proc` generates a brand-new SPA in memory (`rattle/
 
 ```mermaid
 flowchart LR
-    A["Live UI<br/>(Playwright DOM now,<br/>macOS/iOS AXUIElement next)"] --> B["28 App-Agnostic Features<br/>per interactive node<br/>(role, layout, form state, click memory)"]
+    A["Live UI<br/>(Playwright DOM ·<br/>macOS AXUIElement ·<br/>iOS XCUITest)"] --> B["28 App-Agnostic Features<br/>per interactive node<br/>(role, layout, form state, click memory)"]
     B --> C["Self-Attention Pointer Policy<br/>50K params · 204 KB<br/>scores every valid element"]
     C --> D["Execute Action<br/>click / fill / select / toggle"]
     D --> E["Browser Failure Detectors<br/>pageerror · console.error<br/>HTTP 5xx · dead CTA"]
@@ -176,15 +194,18 @@ rattle/
 ├── rattle/
 │   ├── env.py          # Playwright UI env, 28-dim feature extractor, failure detectors
 │   ├── macos_env.py    # Native macOS AXUIElement env sharing the exact 28-dim contract
+│   ├── ios_env.py      # Native iOS Simulator XCUITest env sharing the same 28-dim contract
 │   ├── policy.py       # 50K-param self-attention pointer actor-critic (PyTorch)
 │   ├── train.py        # Self-contained PPO + GAE trainer
 │   ├── eval.py         # Multi-app zero-shot web benchmark harness
 │   ├── scan.py         # Live --url scanner with repro traces & --compare version diff
 │   ├── scan_macos.py   # Live native macOS AX scanner & zero-shot transfer benchmark
+│   ├── scan_ios.py     # Live iOS Simulator XCUITest scanner
 │   ├── gen_app.py      # Procedural domain-randomized SPA generator
 │   └── server.py       # Embedded HTTP server + simulated 5xx API routes
 ├── native/
 │   ├── rattle-ax/      # 145 KB Swift AXUIElement JSON-RPC bridge (zero dependencies)
+│   ├── rattle-ios/     # Official Apple XCUITest HTTP/JSON bridge (XcodeGen project.yml)
 │   └── DemoApp/        # Native SwiftUI macOS benchmark app (LedgerMac, 5 bugs + SIGTRAP)
 ├── apps/               # 4 held-out zero-shot web benchmark SPAs (28 realistic bugs)
 │   ├── shop.html       # Storefront & checkout (8 bugs)
@@ -211,4 +232,5 @@ rattle/
 - [x] CLI `--url` scanner (`rattle.scan`) with repro traces, React/Vue input support, clickable-card detection & `--compare` version diff (verified on `drawdb-io/drawdb`)
 - [x] Rebalanced failure-vs-novelty reward ratio — zero-shot 6-for-6 metric sweep over `Least-Clicked` (`27/28` unique bugs, `4.55` bugs/ep, `6.5%` waste)
 - [x] Native macOS Accessibility (`AXUIElement`) Swift bridge + zero-shot Web→SwiftUI transfer benchmark (`+36%` states, `2.6%` waste, real `SIGTRAP` crash capture)
-- [ ] iOS Simulator adapter via XCUITest (`XCUIApplication`) bridge for Xcode 27+ (official Apple API, immune to private framework moves)
+- [x] Official Apple XCUITest (`XCUIApplication`) iOS Simulator HTTP bridge — verified zero-shot on Glean iOS (`iPhone 17 Pro`, 16 unique screens in 20 taps, 80% novelty)
+- [ ] Optional on-device CoreML / ONNX export for running the 204 KB policy directly inside Xcode UI tests without Python

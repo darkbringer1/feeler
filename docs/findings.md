@@ -61,12 +61,28 @@ Ran the same 204 KB web-trained checkpoint via `rattle.scan_macos --pid <PID> --
 - **Findings surfaced on Glean:**
   1. **iOS-on-Mac dead keyboard button (`s30`):** Filling `Search` (`A title, a phrase, or an idea`) exposed `AXButton 'Dismiss keyboard'` (`glean.keyboard.dismiss`), which produces no UI effect on macOS where no software keyboard is shown.
   2. **`Unsorted` review button (`s22`):** `AXButton 'Mark this save as reviewed'` registered as a no-op within the 110 ms settle window — worth verifying manually on iPad-on-Mac.
-  3. **Popover/Menu AX gap (`s13–s20`):** Clicking `AXButton 'More'` on a bookmark detail view blocked subsequent clicks on `Capture`, `Back`, `Settings`, and `Search` until `Unsorted` dismissed the overlay. `rattle-ax` currently checks `AXSheets` but does not yet walk `AXPopover` / floating `AXMenu` overlays.
-  4. **App-restart control (`s45–s46`):** Navigating to `Settings` → `Türkçe` → `Şimdi Yeniden Başlat` (Restart Now) cleanly restarted the app mid-episode; added `restart` / `relaunch` / `yeniden başlat` to the `--safe` blocklist.
+  3. **Popover/Menu AX upgrade:** Added `AXPopover` / `AXMenuItem` walking to `native/rattle-ax/main.swift` (skipping `AXMenuBar` and `AXPopUpButton`); clicking `Daha Fazla` (`More`) immediately exposed Glean's SwiftUI menu items (`Sayfayı Glean'de oku`, `Bağlantıyı kopyala`, `Tarayıcıda aç`).
+  4. **App-restart & localized safe-mode (`s45–s46`):** Navigating to `Settings` → `Türkçe` → `Şimdi Yeniden Başlat` restarted Glean mid-episode; expanded `--safe` blocklist with English + Turkish destructive/share/restart/browser verbs.
+
+---
+
+## 5. Live Real-App Test: Glean for iOS (`com.dogukaank.glean`, `iPhone 17 Pro` Simulator)
+
+Built an official Apple `XCUITest` (`XCUIApplication` + `Network.framework` `NWListener`) HTTP/JSON bridge (`native/rattle-ios/BridgeTests/RattleBridgeTests.swift`) and Python adapter (`rattle/ios_env.py`, `rattle/scan_ios.py`) sharing the exact same 28-feature vector.
+
+### Real iOS Simulator lessons caught immediately
+1. **iOS software keyboard noise:** Without skipping `.keyboard` subtrees, tapping `Dictate` on the iOS keyboard opened Apple's "Siri and Dictation & Privacy" modal full of read-only `UITextView` paragraphs. Filtering `.keyboard` subtrees and excluding read-only `.textView` from editable `text_input` resolved this cleanly.
+2. **Fast relaunch via `test-without-building`:** Building `RattleIOSBridge` once with `build-for-testing` lets subsequent runs attach and serve `/snapshot` in ~4 seconds.
+
+### Logged-in iOS Simulator scan (20 taps, zero-shot from web-trained PPO)
+- **Coverage:** **16 unique screens in 20 taps (80% novelty rate, 5% waste)** in **35.8 seconds** across `Explore`, `See all`, saved item details, `Settings`, theme/language `XCUIPicker`, `Unsorted`, `More` menu (`Place this save again`), `Capture`, `Home`, and opening + closing the paywall modal (`Explore Standard · $2.99 / month` → `Close`).
+- **Cross-platform comparison vs. macOS:**
+  - `Mark this save as reviewed` on `Unsorted` **worked cleanly on iOS** (`elems=14 -> 12`, `NEW`), whereas it registered as a no-op on iPad-on-Mac.
+  - `Refresh subscription` (`arrow.clockwise`) on `Settings` produced **no visible UI change** within the 180 ms settle window (`dead:P|button|arrow.clockwise`).
 
 ---
 
 ## Next Engineering Priorities
 
-1. **Walk `AXPopover` and floating `AXMenu` windows in `native/rattle-ax/main.swift`** so SwiftUI `.menu` / `.popover` overlays (like Glean's `More` button) are entered and explored instead of blocking background controls.
-2. **iOS Simulator adapter via XCUITest (`XCUIApplication`) HTTP bridge** — Homebrew `axe 1.7.1` currently breaks on Xcode 27 because `SimulatorKit.framework` moved to `Contents/SharedFrameworks/`; an official XCUITest runner avoids private-framework fragility and reuses the exact same 28-feature policy contract.
+1. **Optional CoreML / ONNX export** of the 204 KB `CandidateScorerPolicy` so iOS/macOS XCUITest suites can run exploratory sweeps natively in Swift with zero Python runtime.
+2. **Continuous regression diffing (`--compare`) for `rattle.scan_macos` and `rattle.scan_ios`** matching the web `rattle.scan --compare` workflow.

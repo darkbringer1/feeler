@@ -5,5 +5,7 @@ __pycache__/
 runs/
 checkpoints/
 native/bin/
+native/rattle-ios/.derived/
+native/rattle-ios/RattleIOSRunner.xcodeproj/
 *.pt
 *.onnx

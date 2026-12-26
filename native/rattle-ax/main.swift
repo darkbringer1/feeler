@@ -120,6 +120,8 @@ func mapRole(_ axRole: String, _ axSubrole: String) -> String? {
         return axSubrole == "AXTabButton" ? "tab" : "tab"
     case "AXTab":
         return "tab"
+    case "AXMenuItem":
+        return "button"
     default:
         return nil
     }
@@ -137,13 +139,42 @@ final class AXSession {
             return SnapshotResponse(ok: true, crashed: false, error: nil, inModal: false, heading: "", domDigest: "no_window", rawDigest: "no_window", elements: [])
         }
 
-        // Prefer frontmost sheet or modal dialog if one is open; otherwise main/first window.
+        // Prefer frontmost menu, popover, sheet, or modal dialog if one is open; otherwise main/first window.
         let mainWin = (axAttr(appEl, kAXFocusedWindowAttribute) as AXUIElement?) ?? windows[0]
         var rootEl = mainWin
         var inModal = false
 
+        func findOverlay(_ node: AXUIElement, depth: Int) -> AXUIElement? {
+            guard depth < 6 else { return nil }
+            let role = axString(node, kAXRoleAttribute)
+            if role == "AXMenuBar" || role == "AXPopUpButton" { return nil }
+            if role == "AXPopover" || role == "AXSheet" {
+                if let f = axFrame(node), f.width >= 20, f.height >= 20 {
+                    return node
+                }
+            }
+            for child in axChildren(node) {
+                if let hit = findOverlay(child, depth: depth + 1) { return hit }
+            }
+            return nil
+        }
+
         if let sheets: [AXUIElement] = axAttr(mainWin, "AXSheets"), let sheet = sheets.last {
             rootEl = sheet
+            inModal = true
+        } else if let overlay = findOverlay(mainWin, depth: 0) {
+            rootEl = overlay
+            inModal = true
+        } else if let modalWin = windows.first(where: {
+            let sr = axString($0, kAXSubroleAttribute)
+            return sr == "AXDialog" || sr == "AXSheet" || sr == "AXSystemDialog" || sr == "AXPopover"
+        }) {
+            rootEl = modalWin
+            inModal = true
+        } else if windows.count > 1, let floating = windows.first(where: {
+            !CFEqual($0, mainWin) && (axFrame($0)?.width ?? 0) >= 60 && (axFrame($0)?.height ?? 0) >= 40
+        }) {
+            rootEl = floating
             inModal = true
         } else {
             let subrole = axString(mainWin, kAXSubroleAttribute)
