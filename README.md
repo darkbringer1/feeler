@@ -85,8 +85,8 @@ Ran zero-shot with `--safe` mode (blocking destructive, billing, auth, restart, 
 
 | Platform | Adapter | Run | Coverage | Real UI findings surfaced zero-shot |
 | --- | --- | --- | --- | --- |
-| **macOS** (iPad-on-Mac) | `native/rattle-ax` (`AXUIElement`) | 46 actions in **8.0s** + v2 menu/reader pass | **26 unique states** across all 5 tabs + `More` menu (`Bu aygıtta özetle`, `Sayfayı Glean'de oku`) | Caught dead iOS-on-Mac `Dismiss keyboard` button (`glean.keyboard.dismiss`); flagged `Kapat` on reader sheet requiring repeated clicks |
-| **iOS Simulator** (`iPhone 17 Pro`) | `native/rattle-ios` (`XCUITest`) | 25 taps in **41.7s** (v2 32-dim) | **17 unique states** (**4% waste**) across `Explore`, `Settings`, `Koyu` theme, `Capture` (filled URL), `Unsorted`, `More` menu, `Home`, paywall open & `Close` | Flagged `Paste` with empty clipboard giving no feedback; surfaced mixed TR/EN locale after `Sonra` without restart; `Mark as reviewed` worked on iOS (vs no-op on macOS) |
+| **macOS** (iPad-on-Mac) | `native/rattle-ax` (`AXUIElement`) | 40–46 actions in **7–8s** | Up to **26 unique states** across all 5 tabs, `More` menu (`Bu aygıtta özetle`, `Sayfayı Glean'de oku`), and `Search` | Caught dead iOS-on-Mac `Dismiss keyboard` (`glean.keyboard.dismiss`); `Kapat` on Reader sheet reproducibly needed 5 clicks to dismiss; focusing `Search` field hid tab/cancel controls from AX (`elems: 6 → 1`) |
+| **iOS Simulator** (`iPhone 17 Pro`, Reduce Motion) | `native/rattle-ios` (`XCUITest`) | 40 taps in **52.7s** (`1.31s/tap`) | **29 unique states** (**72.5% novelty**) across `Explore`, `See all`, `Capture` (`Paste`), `Settings` (themes, tiers, paywall, `English`↔`Türkçe`), `Unsorted`, `More` → `Read page in Glean` → `Close` | Reproduced `Bu kaydı incelendi olarak işaretle` and `Refresh subscription` (`arrow.clockwise`) no-ops; surfaced mixed TR/EN UI (`Unsorted` vs `Ayrılmamış` + untranslated tabs/buttons) after toggling language and tapping `Sonra`/`Later`; zero crashes |
 
 ```bash
 # macOS (attaches safely to any running macOS or iPad-on-Mac app)

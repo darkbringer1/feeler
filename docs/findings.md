@@ -87,6 +87,14 @@ Built an official Apple `XCUITest` (`XCUIApplication` + `Network.framework` `NWL
   - `Read page in Glean` opened an out-of-process reader/browser view (`elems=0` in Glean's XCUITest tree).
 - **Glean macOS (9 actions in 1.57s):** Entered `InstaAddict` → `Daha Fazla` → `Bu aygıtta özetle` → `Sayfayı Glean'de oku` → flagged `Kapat` requiring repeated clicks before dismissing. Added a 3×250 ms animation-settle retry to `macos_env.py` and `ios_env.py` so brief transition frames (`elems=0`) don't end episodes early.
 
+### v2 Reduce Motion + animation-settle clean re-run on Glean iOS & macOS
+- **Glean iOS (`iPhone 17 Pro`, Reduce Motion enabled, 40 taps in 52.7s, `1.31s/tap`):** **29 unique screens/states (72.5% novelty)** with zero system-chrome noise and zero crashes. Navigated `Explore` → `See all` → item details → `Capture` (`Paste`) → `Settings` (`Dark`, `Sistem`, `Koyu`, `Açık`, `Standard`, `Premium`, `Ücretsiz`, `English`↔`Türkçe`, paywall open & `Close`) → `Unsorted`/`Ayrılmamış` → `More` → `Read page in Glean` → `Close`.
+  - Reproduced two no-op findings: `Refresh subscription` (`arrow.clockwise`) and `Bu kaydı incelendi olarak işaretle` (`Unsorted`).
+  - Confirmed mixed TR/EN state after switching language without restart (`Unsorted` flipping to `Ayrılmamış` while `Settings`, `More`, `Read page in Glean`, and paywall copy remained English alongside Turkish buttons).
+- **Glean macOS (40 actions in 7.05s, `5.7 actions/sec`):** No early animation exits.
+  - Reproducibly caught `Kapat` on the `Sayfayı Glean'de oku` reader sheet taking **5 consecutive clicks** (`s05–s09`, 3 `NOP`s) before dismissing.
+  - Caught an iPad-on-Mac Accessibility focus trap on `Ara` (`Search`): filling `Bir başlık, bir ifade ya da bir fikir` dropped exposed AX controls from `6 → 1` (leaving only the TextField itself in the AX tree).
+
 ---
 
 ## 6. v2 Edge-Case Upgrade (Learned `WAIT`, `SCROLL_DOWN`, Infinite Hangs & 5-App Sweep)
