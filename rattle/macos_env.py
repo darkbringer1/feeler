@@ -26,6 +26,14 @@ _RUNTIME_ERR_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Blocked when safe_mode=True (default for live --pid / --bundle-id scans on real user apps).
+_SAFE_BLOCKLIST_RE = re.compile(
+    r"\b(delete|remove|erase|wipe|reset|clear all|sign out|log out|logout|unsubscribe|"
+    r"subscribe|purchase|buy|pay|upgrade|cancel subscription|delete account|uninstall|"
+    r"continue with apple|sign in with apple|privacy policy|terms of use|terms of service)\b",
+    re.IGNORECASE,
+)
+
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
@@ -66,6 +74,7 @@ class MacOSAXEnv:
         max_steps: int = 45,
         max_elements: int = MAX_ELEMENTS,
         settle_ms: int = 90,
+        safe_mode: bool = False,
         ax_binary: Path | None = None,
     ) -> None:
         if app_cmd is None and pid is None:
@@ -75,6 +84,7 @@ class MacOSAXEnv:
         self.max_steps = max_steps
         self.max_elements = max_elements
         self.settle_ms = settle_ms
+        self.safe_mode = safe_mode
 
         if ax_binary is None:
             ax_binary, _ = ensure_native_binaries()
@@ -165,7 +175,15 @@ class MacOSAXEnv:
 
     def _encode_snapshot(self, snap: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
         self._current_snapshot = snap
-        elems = snap.get("elements", [])[: self.max_elements]
+        raw_elems = snap.get("elements", [])
+        if self.safe_mode:
+            elems = [
+                e for e in raw_elems
+                if not (e.get("role") == "link")
+                and not _SAFE_BLOCKLIST_RE.search(f"{e.get('label', '')} {e.get('sig', '')}")
+            ][: self.max_elements]
+        else:
+            elems = raw_elems[: self.max_elements]
         self._current_elements = elems
         self._current_screen_sig = self._hash_digest(snap.get("domDigest", ""))
 
@@ -282,7 +300,7 @@ class MacOSAXEnv:
         if self._app_proc is not None and self._app_proc.poll() is not None:
             rc = self._app_proc.returncode
             crashed = True
-            sig_name = f"SIG{signal.Signals(-rc).name}" if rc < 0 else f"exit_{rc}"
+            sig_name = signal.Signals(-rc).name if rc < 0 else f"exit_{rc}"
             step_failures.append(f"crash:{sig_name}")
             step_raw_failures.append(f"crash:process terminated with {sig_name} (code {rc})")
             next_snap = {"ok": False, "crashed": True, "inModal": False, "heading": "", "domDigest": "crashed", "rawDigest": "crashed", "elements": []}

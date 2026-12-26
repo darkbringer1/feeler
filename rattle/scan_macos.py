@@ -124,6 +124,7 @@ def scan_macos(
     steps: int = 45,
     temperature: float = 0.8,
     include_dead: bool = True,
+    safe_mode: bool = False,
     seed: int = 42,
     out_path: Path | None = None,
 ) -> dict:
@@ -136,7 +137,7 @@ def scan_macos(
         policy.load_state_dict(ckpt["state_dict"])
         policy.eval()
 
-    env = MacOSAXEnv(app_cmd=app_cmd, pid=pid, max_steps=steps, settle_ms=90)
+    env = MacOSAXEnv(app_cmd=app_cmd, pid=pid, max_steps=steps, settle_ms=110, safe_mode=safe_mode)
     t0 = time.time()
     findings: dict[str, Finding] = {}
     all_states: list[int] = []
@@ -207,6 +208,8 @@ def main() -> None:
     parser.add_argument("--benchmark", action="store_true", help="Benchmark Random vs Least-Clicked vs Web PPO on LedgerMac")
     parser.add_argument("--app-cmd", type=str, default=None, help="Command to launch target macOS app")
     parser.add_argument("--pid", type=int, default=None, help="Attach to running macOS app PID")
+    parser.add_argument("--safe", action="store_true", help="Block destructive/auth/billing/external controls")
+    parser.add_argument("--dry-run", action="store_true", help="Only print AX snapshot without clicking")
     parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/rattle_proc_ppo.pt"))
     parser.add_argument("--episodes", type=int, default=5)
     parser.add_argument("--steps", type=int, default=45)
@@ -231,6 +234,21 @@ def main() -> None:
         _, demo_bin = ensure_native_binaries()
         cmd = [str(demo_bin)] + (["--crash-on-wipe"] if args.crash_on_wipe else [])
 
+    # Default safe_mode ON whenever attaching to a live --pid unless explicitly scanning a sandbox binary.
+    safe_mode = args.safe or (args.pid is not None)
+
+    if args.dry_run:
+        env = MacOSAXEnv(app_cmd=cmd, pid=args.pid, max_steps=1, safe_mode=safe_mode)
+        try:
+            env.reset()
+            elems = env.current_elements()
+            print(f"AX dry-run ({len(elems)} clickable elements, safe_mode={safe_mode}):")
+            for e in elems:
+                print(f"  [{e['idx']:2d}] {e['role']:<10} ({e['axRole']:<14}) label={e['label']!r} sig={e['sig']!r}")
+        finally:
+            env.close()
+        return
+
     scan_macos(
         app_cmd=cmd,
         pid=args.pid,
@@ -238,6 +256,7 @@ def main() -> None:
         episodes=args.episodes,
         steps=args.steps,
         temperature=args.temperature,
+        safe_mode=safe_mode,
         seed=args.seed,
         out_path=args.out,
     )
