@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pulse Ops Console</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+    header { display: flex; gap: 10px; align-items: center; padding: 12px 20px; background: #0f172a; color: #f8fafc; }
+    header button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+    header button.active { background: #6366f1; border-color: #6366f1; }
+    main { max-width: 920px; margin: 18px auto; padding: 0 18px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+    button { padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; }
+    button.primary { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+    button.danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tile { padding: 12px 16px; border: 2px solid #cbd5e1; border-radius: 8px; cursor: pointer; background: #f8fafc; }
+    .tile.selected { border-color: #4f46e5; background: #eef2ff; }
+    .spinner { display: inline-block; padding: 8px 12px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 13px; }
+    .menu { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; background: #fff; box-shadow: 0 8px 20px rgba(0,0,0,0.12); display: inline-flex; flex-direction: column; gap: 6px; }
+    .spacer-card { height: 220px; background: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+    .msg { padding: 7px 10px; background: #eff6ff; border-radius: 6px; font-size: 13px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Pulse Ops</strong>
+    <button id="nav-jobs" data-route="jobs">Async Jobs</button>
+    <button id="nav-provision" data-route="provision">Provision</button>
+    <button id="nav-incidents" data-route="incidents">Incidents</button>
+    <button id="nav-metrics" data-route="metrics">Metrics</button>
+  </header>
+  <main id="app"></main>
+
+  <script>
+    window.__rattle_bugs = new Set();
+    function markBug(id) { window.__rattle_bugs.add(id); }
+
+    const INCIDENTS = [
+      { id: 'inc1', title: 'Redis latency spike in eu-central' },
+      { id: 'inc2', title: 'Worker queue saturation on shard-3' },
+    ];
+
+    const state = {
+      route: 'jobs',
+      auditStatus: 'idle', // idle | loading | ready
+      legacySyncing: false,
+      selectedCluster: null,
+      provisionMsg: '',
+      activeIncident: null,
+      moreOpen: false,
+      incidentMsg: '',
+      metricsMsg: '',
+    };
+
+    let auditTimer = null;
+
+    function render() {
+      document.querySelectorAll('header button[data-route]').forEach(b => {
+        b.classList.toggle('active', b.dataset.route === state.route);
+      });
+
+      const app = document.getElementById('app');
+      if (state.route === 'jobs') {
+        app.innerHTML = `
+          <div class="card">
+            <h2>Async Jobs</h2>
+            <p>Trigger background audit jobs and wait for completion.</p>
+            <div class="row">
+              <button id="btn-gen-audit" class="primary">Generate Audit</button>
+              <button id="btn-sync-legacy">Sync Legacy Cluster</button>
+            </div>
+            ${state.auditStatus === 'loading' ? '<div role="progressbar" aria-busy="true" class="spinner">Loading audit report...</div>' : ''}
+            ${state.auditStatus === 'ready' ? `
+              <div class="row">
+                <span>Audit report ready (4 anomalies).</span>
+                <button id="btn-inspect-anomalies" class="primary">Inspect Anomalies</button>
+              </div>
+            ` : ''}
+            ${state.legacySyncing ? '<div role="progressbar" aria-busy="true" class="spinner">Syncing legacy cluster...</div>' : ''}
+          </div>
+        `;
+        document.getElementById('btn-gen-audit').onclick = () => {
+          if (state.auditStatus === 'loading') return;
+          state.auditStatus = 'loading';
+          render();
+          clearTimeout(auditTimer);
+          // Resolves after 140ms — agent MUST choose WAIT instead of clicking away!
+          auditTimer = setTimeout(() => {
+            if (state.route === 'jobs' && state.auditStatus === 'loading') {
+              state.auditStatus = 'ready';
+              render();
+            }
+          }, 140);
+        };
+        document.getElementById('btn-sync-legacy').onclick = () => {
+          // Bug 2: Infinite loading spinner hang — only credited if agent actually stays/waits >= 300ms on it!
+          state.legacySyncing = true;
+          render();
+          setTimeout(() => {
+            if (state.route === 'jobs' && state.legacySyncing) {
+              markBug('infinite_spinner_hang');
+            }
+          }, 300);
+        };
+        const btnInspect = document.getElementById('btn-inspect-anomalies');
+        if (btnInspect) {
+          btnInspect.onclick = () => {
+            // Bug 1: Only reachable after clicking Generate Audit -> WAIT -> Inspect Anomalies!
+            markBug('async_report_crash');
+            const anomalyModel = null;
+            return anomalyModel.renderDiff();
+          };
+        }
+      } else if (state.route === 'provision') {
+        // Bug 3: DrawDB-style disabled-until-ready clickable <div> cards!
+        app.innerHTML = `
+          <div class="card">
+            <h2>Provision Node</h2>
+            <p>Select a target cluster card to enable provisioning.</p>
+            <div class="row">
+              <div class="tile ${state.selectedCluster === 'us-east' ? 'selected' : ''}" data-cluster="us-east">US-East Primary</div>
+              <div class="tile ${state.selectedCluster === 'eu-west' ? 'selected' : ''}" data-cluster="eu-west">EU-West Edge</div>
+            </div>
+            <div class="row">
+              <button id="btn-provision" class="primary" ${state.selectedCluster ? '' : 'disabled'}>Provision Node</button>
+            </div>
+            ${state.provisionMsg ? `<div class="msg">${state.provisionMsg}</div>` : ''}
+          </div>
+        `;
+        app.querySelectorAll('.tile').forEach(tile => {
+          tile.onclick = () => { state.selectedCluster = tile.dataset.cluster; render(); };
+        });
+        document.getElementById('btn-provision').onclick = async () => {
+          if (!state.selectedCluster) return;
+          markBug('disabled_gate_500');
+          const res = await fetch('/api/proc_err?cluster=' + state.selectedCluster, { method: 'POST' });
+          state.provisionMsg = res.ok ? 'Provisioned.' : 'Provisioning failed (500).';
+          render();
+        };
+      } else if (state.route === 'incidents') {
+        if (!state.activeIncident) {
+          app.innerHTML = `
+            <div class="card">
+              <h2>Active Incidents</h2>
+              ${INCIDENTS.map(inc => `
+                <div class="row" style="justify-content:space-between;border-top:1px solid #eee;padding-top:8px;">
+                  <span>${inc.title}</span>
+                  <button class="open-inc" data-id="${inc.id}">Open Incident</button>
+                </div>
+              `).join('')}
+            </div>
+          `;
+          app.querySelectorAll('.open-inc').forEach(b => {
+            b.onclick = () => { state.activeIncident = INCIDENTS.find(x => x.id === b.dataset.id); state.moreOpen = false; state.incidentMsg = ''; render(); };
+          });
+        } else {
+          // Bug 4: List -> Detail push stack -> More dropdown menu -> Escalate -> console.error + Back button!
+          app.innerHTML = `
+            <div class="card">
+              <div class="row" style="justify-content:space-between;">
+                <button id="btn-back-inc">Back</button>
+                <button id="btn-more-inc">More</button>
+              </div>
+              <h2>${state.activeIncident.title}</h2>
+              ${state.moreOpen ? `
+                <div class="menu" role="menu">
+                  <button role="menuitem" id="menu-ack">Acknowledge</button>
+                  <button role="menuitem" id="menu-escalate" class="danger">Escalate to On-Call</button>
+                </div>
+              ` : ''}
+              ${state.incidentMsg ? `<div class="msg">${state.incidentMsg}</div>` : ''}
+            </div>
+          `;
+          document.getElementById('btn-back-inc').onclick = () => { state.activeIncident = null; state.moreOpen = false; render(); };
+          document.getElementById('btn-more-inc').onclick = () => { state.moreOpen = !state.moreOpen; render(); };
+          const ack = document.getElementById('menu-ack');
+          if (ack) ack.onclick = () => { state.incidentMsg = 'Acknowledged.'; state.moreOpen = false; render(); };
+          const esc = document.getElementById('menu-escalate');
+          if (esc) esc.onclick = () => {
+            markBug('detail_menu_console');
+            console.error('Escalation webhook missing PagerDuty routing key');
+            state.incidentMsg = 'Escalation failed.';
+            state.moreOpen = false;
+            render();
+          };
+        }
+      } else if (state.route === 'metrics') {
+        // Bug 5: Below-the-fold scrollable section — requires SCROLL_DOWN to reveal Export Raw Snapshot!
+        app.innerHTML = `
+          <div class="card">
+            <h2>Cluster Telemetry</h2>
+            <p>Scroll down to inspect raw snapshot controls.</p>
+          </div>
+          <div class="spacer-card"><strong>CPU Utilization</strong><p>Nominal across 12 nodes.</p></div>
+          <div class="spacer-card"><strong>Memory Pressure</strong><p>62% allocated.</p></div>
+          <div class="spacer-card"><strong>Disk IOPS</strong><p>4,200 ops/sec steady.</p></div>
+          <div class="card">
+            <h3>Raw Diagnostics</h3>
+            <div class="row">
+              <button id="btn-raw-snapshot" class="primary">Export Raw Snapshot</button>
+              <button id="btn-dead-ping">Ping Collector</button>
+            </div>
+            ${state.metricsMsg ? `<div class="msg">${state.metricsMsg}</div>` : ''}
+          </div>
+        `;
+        document.getElementById('btn-raw-snapshot').onclick = () => {
+          markBug('below_fold_crash');
+          return rawTelemetryExporter.dump();
+        };
+        document.getElementById('btn-dead-ping').onclick = () => {
+          // Bug 6: Dead CTA below the fold!
+          markBug('dead_below_fold_btn');
+        };
+      }
+    }
+
+    document.querySelectorAll('header button[data-route]').forEach(b => {
+      b.onclick = () => {
+        state.route = b.dataset.route;
+        state.moreOpen = false;
+        window.scrollTo(0, 0);
+        render();
+      };
+    });
+
+    render();
+  </script>
+</body>
+</html>

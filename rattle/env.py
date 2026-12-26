@@ -1,19 +1,21 @@
-"""Playwright-backed RL environment over structured DOM/Accessibility features."""
+"""Playwright-backed RL environment over structured DOM/Accessibility features (v2: WAIT, SCROLL, async loading)."""
 
 from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import numpy as np
 from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 
 from rattle.server import LocalAppServer
 
-FEATURE_DIM = 28
+FEATURE_DIM = 32
 MAX_ELEMENTS = 96
 
 _EXTRACT_JS = """
@@ -22,6 +24,19 @@ _EXTRACT_JS = """
   const vh = window.innerHeight || 720;
 
   const selector = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="checkbox"], [role="menuitem"], [role="switch"], [tabindex="0"]';
+
+  // Detect active loading indicators (aria-busy, progressbar, spinner classes, or loading copy).
+  const loadingNodes = Array.from(document.querySelectorAll('[aria-busy="true"], [role="progressbar"], [data-loading="true"], .spinner, .loading'));
+  let isLoading = false;
+  for (const el of loadingNodes) {
+    const st = window.getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width >= 2 && r.height >= 2) {
+      isLoading = true;
+      break;
+    }
+  }
 
   function collectClickable(container) {
     const picked = [];
@@ -79,9 +94,16 @@ _EXTRACT_JS = """
   const inModal = modals.length > 0;
   const root = inModal ? modals[modals.length - 1] : document.body;
 
-  const visibleNodes = collectClickable(root);
-  // Prioritize elements currently inside the viewport when a dense page exceeds max_elements.
-  visibleNodes.sort((a, b) => Number(b.inViewport) - Number(a.inViewport));
+  // Check if content extends below the current viewport (not in a non-scrollable modal).
+  const docEl = document.documentElement;
+  const scrollY = window.scrollY || docEl.scrollTop || 0;
+  const maxScroll = Math.max(0, (docEl.scrollHeight || document.body.scrollHeight || vh) - vh);
+  const canScrollDown = !inModal && (maxScroll - scrollY) > 40;
+  const scrollBucket = Math.floor(scrollY / Math.max(vh * 0.6, 1));
+
+  // Only expose elements currently visible in the viewport (realistic user view; requires SCROLL_DOWN to reach below-the-fold!).
+  const allNodes = collectClickable(root);
+  const visibleNodes = allNodes.filter(n => n.inViewport);
 
   // Track which parent containers currently hold an empty text input or unmodified select.
   const containerHasUnfilled = new Set();
@@ -109,10 +131,10 @@ _EXTRACT_JS = """
 
     let role = 'other';
     if (roleAttr === 'tab') role = 'tab';
-    else if (tag === 'button' || roleAttr === 'button' || (tag === 'input' && ['button', 'submit'].includes(type))) role = 'button';
+    else if (tag === 'button' || roleAttr === 'button' || roleAttr === 'menuitem' || (tag === 'input' && ['button', 'submit'].includes(type))) role = 'button';
     else if (tag === 'a') role = 'link';
     else if (tag === 'select') role = 'select';
-    else if ((tag === 'input' && type === 'checkbox') || roleAttr === 'checkbox') role = 'checkbox';
+    else if ((tag === 'input' && type === 'checkbox') || roleAttr === 'checkbox' || roleAttr === 'switch') role = 'checkbox';
     else if (tag === 'input' || tag === 'textarea') role = 'text_input';
 
     const label = (
@@ -127,7 +149,7 @@ _EXTRACT_JS = """
     const cls = (el.className || '').toString().toLowerCase();
     const lowerLabel = label.toLowerCase();
 
-    const isPrimary = cls.includes('primary') || /submit|save|confirm|place|create|apply|upgrade|test|order|export|purge|delete/.test(lowerLabel);
+    const isPrimary = cls.includes('primary') || /submit|save|confirm|place|create|apply|upgrade|test|order|export|purge|delete|provision|generate|escalate/.test(lowerLabel);
     const isDanger = cls.includes('danger') || /delete|purge|remove|destroy|danger/.test(lowerLabel);
     const isCancel = /cancel|close|back/.test(lowerLabel);
     const isNav = Boolean(el.closest('header, nav, aside')) || role === 'tab';
@@ -167,8 +189,8 @@ _EXTRACT_JS = """
       label,
       value: valueStr,
       placeholder: (el.getAttribute('placeholder') || ''),
-      cx: (r.left + r.width * 0.5) / vw,
-      cy: (r.top + r.height * 0.5) / vh,
+      cx: Math.min(Math.max((r.left + r.width * 0.5) / vw, 0.0), 1.0),
+      cy: Math.min(Math.max((r.top + r.height * 0.5) / vh, 0.0), 1.0),
       w: Math.min(r.width / vw, 1.0),
       h: Math.min(r.height / vh, 1.0),
       isPrimary,
@@ -179,11 +201,12 @@ _EXTRACT_JS = """
       isEmptyInput,
       isActive,
       hasUnfilledSibling,
+      isWait: false,
+      isScroll: false,
     });
   }
 
   const heading = (root.querySelector('h1, h2, h3')?.innerText || '').trim().slice(0, 64);
-  // Normalize positive integers to '#' so counter widgets (e.g., Cart (1)->Cart (2)) cannot be farmed for fake novel states.
   const rawBodyText = (root.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 600);
   const normBodyText = rawBodyText.replace(/(?<!-)\\b[1-9]\\d*\\b/g, '#');
   const elemStateDigest = elements.map(e => {
@@ -193,24 +216,36 @@ _EXTRACT_JS = """
 
   return {
     inModal,
+    isLoading,
+    canScrollDown,
+    scrollBucket,
     heading,
     url: window.location.href,
-    domDigest: `${inModal}|${heading}|${normBodyText}|${elemStateDigest}`,
-    rawDigest: `${inModal}|${heading}|${rawBodyText}|${elements.map(e => `${e.sig}=${e.value}:${e.isActive ? 1 : 0}`).join(';')}`,
+    domDigest: `${inModal}|${isLoading}|${scrollBucket}|${heading}|${normBodyText}|${elemStateDigest}`,
+    rawDigest: `${inModal}|${isLoading}|${scrollBucket}|${heading}|${rawBodyText}|${elements.map(e => `${e.sig}=${e.value}:${e.isActive ? 1 : 0}`).join(';')}`,
     elements,
   };
 }
 """
 
 _ACT_JS = """
-({ idx, role, inputType, placeholder, currentValue }) => {
+({ idx, role, inputType, placeholder, currentValue, fillCount }) => {
   const el = document.querySelector(`[data-rattle-idx="${idx}"]`);
   if (!el) return { ok: false, reason: 'missing' };
 
   if (role === 'text_input') {
     const ph = (placeholder || '').toLowerCase();
     let val = 'rattle-test';
-    if (inputType === 'email' || ph.includes('email')) {
+    if (fillCount >= 1) {
+      // On repeat fills, fuzz edge-case values (negative numbers, special chars) to surface validation bugs.
+      if (inputType === 'number' || ph.includes('amount') || ph.includes('budget') || ph.includes('limit')) {
+        val = '-50';
+      } else if (inputType === 'email' || ph.includes('email')) {
+        val = 'edge+test@example.test';
+      } else {
+        val = 'rattle-alt';
+      }
+    } else if (inputType === 'email' || ph.includes('email')) {
       val = 'alex@example.test';
     } else if (inputType === 'number' || ph.includes('amount') || ph.includes('budget') || ph.includes('limit')) {
       val = '250';
@@ -222,11 +257,8 @@ _ACT_JS = """
       val = '42 Market St';
     } else if (ph.includes('search') || ph.includes('filter')) {
       val = 'a';
-    } else if (currentValue && currentValue === 'rattle-test') {
-      val = 'rattle-alt';
     }
     el.focus();
-    // Use native prototype setter so React/Vue/Svelte controlled inputs observe the value change.
     const proto = el.tagName.toLowerCase() === 'textarea'
       ? window.HTMLTextAreaElement.prototype
       : window.HTMLInputElement.prototype;
@@ -282,8 +314,62 @@ class ElementStats:
     last_step: int = -10_000
 
 
+def _virtual_wait_elem() -> dict[str, Any]:
+    return {
+        "idx": -1,
+        "sig": "V|wait|wait",
+        "role": "other",
+        "tag": "virtual",
+        "inputType": "",
+        "label": "WAIT",
+        "value": "",
+        "placeholder": "",
+        "cx": 0.5,
+        "cy": 0.5,
+        "w": 0.0,
+        "h": 0.0,
+        "isPrimary": False,
+        "isDanger": False,
+        "isCancel": False,
+        "isNav": False,
+        "inModal": False,
+        "isEmptyInput": False,
+        "isActive": False,
+        "hasUnfilledSibling": False,
+        "isWait": True,
+        "isScroll": False,
+    }
+
+
+def _virtual_scroll_elem() -> dict[str, Any]:
+    return {
+        "idx": -2,
+        "sig": "V|scroll|scroll_down",
+        "role": "other",
+        "tag": "virtual",
+        "inputType": "",
+        "label": "SCROLL_DOWN",
+        "value": "",
+        "placeholder": "",
+        "cx": 0.5,
+        "cy": 0.95,
+        "w": 1.0,
+        "h": 0.05,
+        "isPrimary": False,
+        "isDanger": False,
+        "isCancel": False,
+        "isNav": False,
+        "inModal": False,
+        "isEmptyInput": False,
+        "isActive": False,
+        "hasUnfilledSibling": False,
+        "isWait": False,
+        "isScroll": True,
+    }
+
+
 class PlaywrightUIEnv:
-    """Fast Playwright UI environment exposing app-agnostic element features and valid-element actions."""
+    """Fast Playwright UI environment with WAIT / SCROLL_DOWN actions, loading awareness, and infinite-spinner detection."""
 
     def __init__(
         self,
@@ -294,6 +380,7 @@ class PlaywrightUIEnv:
         seed: int = 0,
         target_url: str | None = None,
         settle_ms: int | None = None,
+        wait_step_ms: int | None = None,
     ) -> None:
         self.app_name = app_name
         self.apps_dir = apps_dir or (Path(__file__).resolve().parent.parent / "apps")
@@ -301,7 +388,8 @@ class PlaywrightUIEnv:
         self.max_elements = max_elements
         self._proc_seed = seed
         self.target_url = target_url
-        self.settle_ms = settle_ms if settle_ms is not None else (45 if target_url else 5)
+        self.settle_ms = settle_ms if settle_ms is not None else (45 if target_url else 8)
+        self.wait_step_ms = wait_step_ms if wait_step_ms is not None else (500 if target_url else 180)
 
         self._server: LocalAppServer | None = None
         if target_url is not None:
@@ -321,6 +409,7 @@ class PlaywrightUIEnv:
         self._step_failures: list[str] = []
         self._step_raw_failures: list[str] = []
         self._step_http_requests: int = 0
+        self._in_flight_requests: int = 0
         self._attach_listeners()
 
         # Episode state
@@ -328,9 +417,9 @@ class PlaywrightUIEnv:
         self._visited_states: dict[str, int] = {}
         self._elem_stats: dict[str, ElementStats] = {}
         self._seen_elem_sigs: set[str] = set()
-        self._prev_elem_sigs: set[str] = set()
         self._discovered_failures: set[str] = set()
         self._recent_screens: list[str] = []
+        self._consecutive_loading_waits = 0
         self._last_action_changed = False
         self._current_snapshot: dict[str, Any] = {}
         self._current_elements: list[dict[str, Any]] = []
@@ -338,8 +427,6 @@ class PlaywrightUIEnv:
 
     @staticmethod
     def _origin_of(url: str) -> str:
-        from urllib.parse import urlsplit
-
         parts = urlsplit(url)
         return f"{parts.scheme}://{parts.netloc}"
 
@@ -360,8 +447,6 @@ class PlaywrightUIEnv:
             return self._pw.chromium.launch(headless=True, channel="chrome")
 
     def _attach_listeners(self) -> None:
-        import re
-
         def on_pageerror(err: Exception) -> None:
             msg = str(err).splitlines()[0][:160]
             self._step_failures.append(f"pageerror:{msg[:120]}")
@@ -370,10 +455,15 @@ class PlaywrightUIEnv:
         def on_console(msg: Any) -> None:
             if msg.type == "error":
                 text = msg.text.splitlines()[0][:160]
-                # Deduplicate repeated errors that only differ by numeric values (e.g. qty -1, -2).
                 norm = re.sub(r"-?\d+", "#", text[:120])
                 self._step_failures.append(f"console:{norm}")
                 self._step_raw_failures.append(f"console:{text}")
+
+        def on_request(_req: Any) -> None:
+            self._in_flight_requests += 1
+
+        def on_request_done(_req: Any) -> None:
+            self._in_flight_requests = max(0, self._in_flight_requests - 1)
 
         def on_response(resp: Any) -> None:
             self._step_http_requests += 1
@@ -384,6 +474,9 @@ class PlaywrightUIEnv:
 
         self._page.on("pageerror", on_pageerror)
         self._page.on("console", on_console)
+        self._page.on("request", on_request)
+        self._page.on("requestfinished", on_request_done)
+        self._page.on("requestfailed", on_request_done)
         self._page.on("response", on_response)
 
     def _hash_digest(self, digest: str) -> str:
@@ -392,12 +485,23 @@ class PlaywrightUIEnv:
     def _observe(self) -> tuple[np.ndarray, np.ndarray]:
         snap = self._page.evaluate(_EXTRACT_JS)
         self._current_snapshot = snap
-        elems = snap["elements"][: self.max_elements]
+
+        is_loading = bool(snap.get("isLoading", False)) or self._in_flight_requests > 0
+        can_scroll = bool(snap.get("canScrollDown", False))
+
+        # Reserve up to 2 slots for virtual meta-actions (WAIT when loading or always available, SCROLL_DOWN when scrollable).
+        virtuals: list[dict[str, Any]] = []
+        if is_loading:
+            virtuals.append(_virtual_wait_elem())
+        if can_scroll:
+            virtuals.append(_virtual_scroll_elem())
+
+        max_real = self.max_elements - len(virtuals)
+        elems = snap["elements"][:max_real] + virtuals
         self._current_elements = elems
         self._current_screen_sig = self._hash_digest(snap["domDigest"])
 
-        visits = self._visited_states.get(self._current_screen_sig, 0)
-        if visits == 0:
+        if self._visited_states.get(self._current_screen_sig, 0) == 0:
             self._visited_states[self._current_screen_sig] = 1
 
         curr_sigs = {e["sig"] for e in elems}
@@ -408,6 +512,8 @@ class PlaywrightUIEnv:
         in_modal_feat = 1.0 if snap["inModal"] else 0.0
         step_ratio = self._step_idx / max(self.max_steps, 1)
         last_changed_feat = 1.0 if self._last_action_changed else 0.0
+        loading_feat = 1.0 if is_loading else 0.0
+        scroll_feat = 1.0 if can_scroll else 0.0
 
         for i, e in enumerate(elems):
             mask[i] = True
@@ -442,9 +548,12 @@ class PlaywrightUIEnv:
             obs[i, 25] = in_modal_feat
             obs[i, 26] = step_ratio
             obs[i, 27] = last_changed_feat
+            obs[i, 28] = 1.0 if e.get("isWait", False) else 0.0
+            obs[i, 29] = 1.0 if e.get("isScroll", False) else 0.0
+            obs[i, 30] = loading_feat
+            obs[i, 31] = scroll_feat
 
         self._seen_elem_sigs.update(curr_sigs)
-        self._prev_elem_sigs = curr_sigs
         return obs, mask
 
     def reset(self) -> tuple[np.ndarray, np.ndarray]:
@@ -452,13 +561,14 @@ class PlaywrightUIEnv:
         self._visited_states.clear()
         self._elem_stats.clear()
         self._seen_elem_sigs.clear()
-        self._prev_elem_sigs.clear()
         self._discovered_failures.clear()
         self._recent_screens.clear()
+        self._consecutive_loading_waits = 0
         self._last_action_changed = False
         self._step_failures.clear()
         self._step_raw_failures.clear()
         self._step_http_requests = 0
+        self._in_flight_requests = 0
 
         if self.target_url is None and self.app_name == "procedural" and self._server is not None:
             self._proc_seed += 1
@@ -491,45 +601,71 @@ class PlaywrightUIEnv:
         assert 0 <= action_idx < len(self._current_elements), f"Invalid action {action_idx}"
         elem = self._current_elements[action_idx]
         sig = elem["sig"]
-        prev_screen_sig = self._current_screen_sig
         prev_raw_digest = self._current_snapshot["rawDigest"]
+        prev_loading = bool(self._current_snapshot.get("isLoading", False)) or self._in_flight_requests > 0
 
         self._step_failures.clear()
         self._step_raw_failures.clear()
         self._step_http_requests = 0
 
         was_never_clicked = sig not in self._elem_stats
+        prior_clicks = self._elem_stats[sig].clicks if sig in self._elem_stats else 0
 
-        act_res = self._page.evaluate(
-            _ACT_JS,
-            {
-                "idx": elem["idx"],
-                "role": elem["role"],
-                "inputType": elem["inputType"],
-                "placeholder": elem["placeholder"],
-                "currentValue": elem["value"],
-            },
-        )
-        # Allow microtasks / SPA renders / local fetch() callbacks to settle.
-        self._page.wait_for_timeout(self.settle_ms)
+        is_wait = bool(elem.get("isWait", False))
+        is_scroll = bool(elem.get("isScroll", False))
 
-        # If a link somehow navigated off-origin, bounce back cleanly.
+        if is_wait:
+            self._page.wait_for_timeout(self.wait_step_ms)
+            act_res: dict[str, Any] = {"ok": True, "kind": "wait", "ms": self.wait_step_ms}
+        elif is_scroll:
+            self._page.evaluate("() => window.scrollBy(0, Math.round(window.innerHeight * 0.7))")
+            self._page.wait_for_timeout(self.settle_ms)
+            act_res = {"ok": True, "kind": "scroll"}
+        else:
+            self._consecutive_loading_waits = 0
+            act_res = self._page.evaluate(
+                _ACT_JS,
+                {
+                    "idx": elem["idx"],
+                    "role": elem["role"],
+                    "inputType": elem["inputType"],
+                    "placeholder": elem["placeholder"],
+                    "currentValue": elem["value"],
+                    "fillCount": prior_clicks,
+                },
+            )
+            self._page.wait_for_timeout(self.settle_ms)
+
         if self.target_url is not None and not self._page.url.startswith(self._base_origin):
             self._page.goto(self._url, wait_until="domcontentloaded")
             self._page.wait_for_timeout(self.settle_ms)
 
         self._step_idx += 1
 
-        # Peek updated DOM before finalizing features so we know if DOM changed.
         next_snap = self._page.evaluate(_EXTRACT_JS)
         next_digest = next_snap["domDigest"]
         next_screen_sig = self._hash_digest(next_digest)
+        next_loading = bool(next_snap.get("isLoading", False)) or self._in_flight_requests > 0
         dom_changed = next_snap["rawDigest"] != prev_raw_digest
 
-        # Detect dead interactive control: non-active button/link that produces zero DOM, network, or error effect.
+        # Detect infinite loading spinner: waited twice consecutively while loading never cleared or changed.
+        if is_wait and prev_loading and next_loading and not dom_changed:
+            self._consecutive_loading_waits += 1
+            if self._consecutive_loading_waits >= 2:
+                hang_sig = f"hang:{next_snap.get('heading') or 'spinner'}"
+                self._step_failures.append(hang_sig)
+                self._step_raw_failures.append(f"hang:infinite loading spinner on '{next_snap.get('heading') or 'page'}'")
+        elif not next_loading:
+            self._consecutive_loading_waits = 0
+
+        # Detect dead interactive control (never flag while async loading/network activity is in flight).
         is_dead_control = (
-            not dom_changed
+            not is_wait
+            and not is_scroll
+            and not dom_changed
+            and not next_loading
             and self._step_http_requests == 0
+            and self._in_flight_requests == 0
             and not self._step_failures
             and elem["role"] in ("button", "link")
             and not elem["isActive"]
@@ -540,7 +676,6 @@ class PlaywrightUIEnv:
             self._step_failures.append(dead_sig)
             self._step_raw_failures.append(f"dead:{elem['role']} '{elem['label']}' produced no UI/network effect")
 
-        # Update element interaction stats.
         st = self._elem_stats.setdefault(sig, ElementStats())
         st.clicks += 1
         st.last_step = self._step_idx
@@ -548,7 +683,7 @@ class PlaywrightUIEnv:
             st.changes += 1
         self._last_action_changed = dom_changed
 
-        # Compute purely browser-derived rewards (weighted toward real failure discovery over benign state flipping).
+        # Failure-weighted reward with explicit loading-wait credit.
         reward = -0.04
 
         new_state = next_screen_sig not in self._visited_states
@@ -557,6 +692,10 @@ class PlaywrightUIEnv:
             reward += 0.35
         elif was_never_clicked and dom_changed:
             reward += 0.15
+
+        # Extra bonus when waiting on a spinner actually finishes loading and reveals resolved UI!
+        if is_wait and prev_loading and not next_loading and dom_changed:
+            reward += 0.65
 
         new_failures: list[str] = []
         new_raw_failures: list[str] = []
@@ -567,13 +706,13 @@ class PlaywrightUIEnv:
                 new_raw_failures.append(
                     self._step_raw_failures[idx_f] if idx_f < len(self._step_raw_failures) else f
                 )
-                # Real runtime crashes / 5xx / console errors dominate reward; dead controls earn a smaller bonus.
                 reward += 2.2 if f.startswith("dead:") else 5.0
 
         if not dom_changed and not new_failures:
-            reward -= 0.20
+            # First WAIT while loading is investigating whether it's slow vs stuck — don't punish it harshly.
+            if not (is_wait and prev_loading and self._consecutive_loading_waits == 1):
+                reward -= 0.20
         elif not new_state and not new_failures and next_screen_sig in self._recent_screens[-3:]:
-            # Discourage A <-> B screen ping-pong loops.
             reward -= 0.12
 
         self._recent_screens.append(next_screen_sig)
@@ -584,7 +723,11 @@ class PlaywrightUIEnv:
         done = self._step_idx >= self.max_steps or not bool(mask.any())
 
         kind = act_res.get("kind", "click") if isinstance(act_res, dict) else "click"
-        if kind == "fill":
+        if kind == "wait":
+            action_detail = f"wait {self.wait_step_ms}ms (loading)"
+        elif kind == "scroll":
+            action_detail = "scroll down"
+        elif kind == "fill":
             action_detail = f"fill {elem['role']} '{elem['label']}' = {act_res.get('val')!r}"
         elif kind == "select":
             action_detail = f"select {elem['role']} '{elem['label']}' -> option #{act_res.get('selectedIndex')}"

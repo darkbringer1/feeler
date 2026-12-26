@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from rattle.env import FEATURE_DIM, MAX_ELEMENTS, ElementStats, StepInfo
+from rattle.env import FEATURE_DIM, MAX_ELEMENTS, ElementStats, StepInfo, _virtual_wait_elem
 
 _ROLES = ("button", "link", "text_input", "checkbox", "select", "tab", "other")
 _ROLE_TO_IDX = {r: i for i, r in enumerate(_ROLES)}
@@ -183,9 +183,13 @@ class MacOSAXEnv:
                 e for e in raw_elems
                 if not (e.get("role") == "link")
                 and not _SAFE_BLOCKLIST_RE.search(f"{e.get('label', '')} {e.get('sig', '')}")
-            ][: self.max_elements]
+            ]
         else:
-            elems = raw_elems[: self.max_elements]
+            elems = list(raw_elems)
+        if snap.get("isLoading", False):
+            elems = elems[: self.max_elements - 1] + [_virtual_wait_elem()]
+        else:
+            elems = elems[: self.max_elements]
         self._current_elements = elems
         self._current_screen_sig = self._hash_digest(snap.get("domDigest", ""))
 
@@ -234,6 +238,10 @@ class MacOSAXEnv:
             obs[i, 25] = in_modal_feat
             obs[i, 26] = step_ratio
             obs[i, 27] = last_changed_feat
+            obs[i, 28] = 1.0 if e.get("isWait", False) else 0.0
+            obs[i, 29] = 1.0 if e.get("isScroll", False) else 0.0
+            obs[i, 30] = 1.0 if snap.get("isLoading", False) else 0.0
+            obs[i, 31] = 1.0 if snap.get("canScrollDown", False) else 0.0
 
         self._seen_elem_sigs.update(curr_sigs)
         return obs, mask
@@ -291,8 +299,12 @@ class MacOSAXEnv:
         prev_raw_digest = self._current_snapshot.get("rawDigest", "")
         was_never_clicked = sig not in self._elem_stats
 
-        act_res = self._rpc({"cmd": "act", "idx": elem["idx"]})
-        time.sleep(self.settle_ms / 1000.0)
+        if elem.get("isWait", False):
+            time.sleep(0.5)
+            act_res = {"ok": True, "kind": "wait"}
+        else:
+            act_res = self._rpc({"cmd": "act", "idx": elem["idx"]})
+            time.sleep(self.settle_ms / 1000.0)
         self._step_idx += 1
 
         step_failures, step_raw_failures = self._drain_stderr()
@@ -319,7 +331,9 @@ class MacOSAXEnv:
 
         # Detect dead native control.
         is_dead_control = (
-            not crashed
+            not elem.get("isWait", False)
+            and not crashed
+            and not next_snap.get("isLoading", False)
             and not dom_changed
             and not step_failures
             and elem["role"] in ("button", "link")
@@ -369,7 +383,9 @@ class MacOSAXEnv:
         done = crashed or self._step_idx >= self.max_steps or not bool(mask.any())
 
         kind = act_res.get("kind", "click")
-        if kind == "fill":
+        if kind == "wait":
+            action_detail = "wait 500ms (loading)"
+        elif kind == "fill":
             action_detail = f"fill {elem['axRole']} '{elem['label']}' = {act_res.get('val')!r}"
         elif kind == "select":
             action_detail = f"select {elem['axRole']} '{elem['label']}' -> {act_res.get('val')!r}"

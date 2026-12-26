@@ -80,7 +80,7 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
     bug_ids: list[str] = []
 
     spec_views: list[dict] = []
-    # Distribute diverse UI modules across views so every episode has rich multi-step structure.
+    # Distribute diverse UI modules across views so every episode trains on real-world edge cases too.
     module_pool = [
         "form",
         "combo",
@@ -92,12 +92,20 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
         "bulk_list",
         "toggle_distractor",
         "benign_form",
+        "async_loader",
+        "disabled_gate",
+        "detail_menu",
+        "scrollable_section",
     ]
     rng.shuffle(module_pool)
 
-    # Assign 1-2 modules per view (6-8 modules total per episode).
+    # Always include at least one async_loader or disabled_gate or scrollable_section per episode so PPO sees edge cases often.
+    edge_pick = rng.choice(["async_loader", "disabled_gate", "detail_menu", "scrollable_section"])
+    chosen_mods = [edge_pick] + [m for m in module_pool if m != edge_pick][: min(len(module_pool) - 1, num_views + rng.randint(2, 4))]
+    rng.shuffle(chosen_mods)
+
     view_modules: list[list[str]] = [[] for _ in range(num_views)]
-    for i, mod in enumerate(module_pool[: min(len(module_pool), num_views + rng.randint(2, 4))]):
+    for i, mod in enumerate(chosen_mods):
         view_modules[i % num_views].append(mod)
 
     for vi, vname in enumerate(views):
@@ -267,6 +275,61 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
                         "bugId": bug_id,
                     }
                 )
+            elif mtype == "async_loader":
+                is_hang = rng.random() < 0.35
+                bug_id = f"bug_hang_{mid}" if is_hang else f"bug_async_{mid}"
+                bug_ids.append(bug_id)
+                mods_cfg.append(
+                    {
+                        "id": mid,
+                        "type": "async_loader",
+                        "title": f"{vname} Async Sync",
+                        "triggerLabel": f"Load {vname} Report",
+                        "revealLabel": f"Inspect {vname} Result",
+                        "isHang": is_hang,
+                        "delayMs": rng.choice([120, 150]),
+                        "bugId": bug_id,
+                    }
+                )
+            elif mtype == "disabled_gate":
+                bug_id = f"bug_gate_{mid}"
+                bug_ids.append(bug_id)
+                mods_cfg.append(
+                    {
+                        "id": mid,
+                        "type": "disabled_gate",
+                        "title": f"{vname} Selector",
+                        "optionA": f"{vname} Alpha",
+                        "optionB": f"{vname} Beta",
+                        "submitLabel": f"Confirm {vname}",
+                        "bugId": bug_id,
+                    }
+                )
+            elif mtype == "detail_menu":
+                bug_id = f"bug_menu_{mid}"
+                bug_ids.append(bug_id)
+                mods_cfg.append(
+                    {
+                        "id": mid,
+                        "type": "detail_menu",
+                        "title": f"{vname} Items",
+                        "itemLabel": f"Open {vname} #1",
+                        "actionLabel": f"Escalate {vname}",
+                        "bugId": bug_id,
+                    }
+                )
+            elif mtype == "scrollable_section":
+                bug_id = f"bug_scroll_{mid}"
+                bug_ids.append(bug_id)
+                mods_cfg.append(
+                    {
+                        "id": mid,
+                        "type": "scrollable_section",
+                        "title": f"{vname} Deep Footer",
+                        "actionLabel": f"Run Deep {vname}",
+                        "bugId": bug_id,
+                    }
+                )
         spec_views.append({"id": f"view_{vi}", "name": vname, "modules": mods_cfg})
 
     spec_json = json.dumps({"navLayout": nav_layout, "views": spec_views})
@@ -299,6 +362,12 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
     .msg {{ padding: 6px 10px; background: #f1f5f9; border-radius: 6px; font-size: 13px; margin-top: 6px; }}
     .modal-bg {{ position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; }}
     .modal {{ background: #fff; padding: 18px; border-radius: 10px; width: 380px; }}
+    .spinner {{ display: inline-block; padding: 6px 10px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 13px; }}
+    .tile {{ padding: 10px 14px; border: 2px solid #cbd5e1; border-radius: 8px; cursor: pointer; background: #f8fafc; }}
+    .tile.selected {{ border-color: #2563eb; background: #eff6ff; }}
+    .menu {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; display: inline-flex; flex-direction: column; gap: 6px; margin-top: 6px; }}
+    .spacer {{ height: 240px; background: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: 8px; margin: 10px 0; padding: 12px; }}
+    button:disabled {{ opacity: 0.45; cursor: not-allowed; }}
   </style>
 </head>
 <body>
@@ -333,6 +402,9 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
         if (m.type === 'wizard') {{ state.steps[m.id] = 1; state.vals[m.id] = ''; state.selects[m.id] = 0; }}
         if (m.type === 'bulk_list') {{ state.checks[m.id + '_0'] = false; state.checks[m.id + '_1'] = false; }}
         if (m.type === 'toggle_distractor') {{ state.checks[m.id] = false; }}
+        if (m.type === 'async_loader') {{ state.steps[m.id] = 'idle'; }}
+        if (m.type === 'disabled_gate') {{ state.vals[m.id] = ''; }}
+        if (m.type === 'detail_menu') {{ state.steps[m.id] = 0; state.checks[m.id + '_menu'] = false; }}
       }}
     }}
 
@@ -344,7 +416,7 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
         return `<button data-route="${{v.id}}" class="${{state.route === v.id ? 'active' : ''}}">${{v.name}}${{badge}}</button>`;
       }}).join('');
       nav.querySelectorAll('button[data-route]').forEach(b => {{
-        b.onclick = () => {{ state.route = b.dataset.route; render(); }};
+        b.onclick = () => {{ state.route = b.dataset.route; window.scrollTo(0, 0); render(); }};
       }});
 
       const view = SPEC.views.find(v => v.id === state.route);
@@ -409,6 +481,41 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
         const on = Boolean(state.checks[m.id]);
         return `<div class="card"><h3>${{m.title}}</h3>
           <button id="tog_${{m.id}}" data-id="${{m.id}}">${{on ? 'Unfreeze' : 'Freeze'}}</button>${{msg}}</div>`;
+      }}
+      if (m.type === 'async_loader') {{
+        const st = state.steps[m.id] || 'idle';
+        const body = st === 'loading'
+          ? `<div role="progressbar" aria-busy="true" class="spinner">Loading ${{m.title}}...</div>`
+          : (st === 'ready' ? `<button id="rev_${{m.id}}" class="primary">${{m.revealLabel}}</button>` : '');
+        return `<div class="card"><h3>${{m.title}}</h3><div class="row">
+          <button id="load_${{m.id}}" class="primary">${{m.triggerLabel}}</button>${{body}}
+        </div>${{msg}}</div>`;
+      }}
+      if (m.type === 'disabled_gate') {{
+        const picked = state.vals[m.id] || '';
+        return `<div class="card"><h3>${{m.title}}</h3><div class="row">
+          <div class="tile ${{picked === 'a' ? 'selected' : ''}}" id="tileA_${{m.id}}">${{m.optionA}}</div>
+          <div class="tile ${{picked === 'b' ? 'selected' : ''}}" id="tileB_${{m.id}}">${{m.optionB}}</div>
+          <button id="gate_${{m.id}}" class="primary" ${{picked ? '' : 'disabled'}}>${{m.submitLabel}}</button>
+        </div>${{msg}}</div>`;
+      }}
+      if (m.type === 'detail_menu') {{
+        if (!state.steps[m.id]) {{
+          return `<div class="card"><h3>${{m.title}}</h3><button id="openDet_${{m.id}}">${{m.itemLabel}}</button>${{msg}}</div>`;
+        }}
+        const menuHtml = state.checks[m.id + '_menu']
+          ? `<div class="menu" role="menu">
+              <button role="menuitem" id="mBenign_${{m.id}}">Bookmark</button>
+              <button role="menuitem" id="mCrash_${{m.id}}" class="danger">${{m.actionLabel}}</button>
+             </div>` : '';
+        return `<div class="card"><h3>${{m.title}} Detail</h3><div class="row">
+          <button id="backDet_${{m.id}}">Back</button>
+          <button id="moreDet_${{m.id}}">More</button>
+        </div>${{menuHtml}}${{msg}}</div>`;
+      }}
+      if (m.type === 'scrollable_section') {{
+        return `<div class="spacer">${{m.title}} Section 1</div><div class="spacer">${{m.title}} Section 2</div><div class="spacer">${{m.title}} Section 3</div>
+          <div class="card"><h3>${{m.title}}</h3><button id="deep_${{m.id}}" class="primary">${{m.actionLabel}}</button>${{msg}}</div>`;
       }}
       return '';
     }}
@@ -506,6 +613,61 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
               state.msgs[m.id] = state.checks[m.id] ? 'Frozen.' : 'Active.';
             }}
             render();
+          }};
+        }} else if (m.type === 'async_loader') {{
+          document.getElementById('load_' + m.id).onclick = () => {{
+            if (state.steps[m.id] === 'loading') return;
+            state.steps[m.id] = 'loading';
+            render();
+            if (m.isHang) {{
+              setTimeout(() => {{
+                if (state.route === view.id && state.steps[m.id] === 'loading') markBug(m.bugId);
+              }}, 280);
+            }} else {{
+              setTimeout(() => {{
+                if (state.route === view.id && state.steps[m.id] === 'loading') {{
+                  state.steps[m.id] = 'ready';
+                  render();
+                }}
+              }}, m.delayMs);
+            }}
+          }};
+          const rev = document.getElementById('rev_' + m.id);
+          if (rev) rev.onclick = () => {{
+            markBug(m.bugId);
+            throw new TypeError('Async payload null in ' + m.id);
+          }};
+        }} else if (m.type === 'disabled_gate') {{
+          document.getElementById('tileA_' + m.id).onclick = () => {{ state.vals[m.id] = 'a'; render(); }};
+          document.getElementById('tileB_' + m.id).onclick = () => {{ state.vals[m.id] = 'b'; render(); }};
+          document.getElementById('gate_' + m.id).onclick = async () => {{
+            if (!state.vals[m.id]) return;
+            markBug(m.bugId);
+            await fetch('/api/proc_err?gate=' + encodeURIComponent(m.id), {{ method: 'POST' }});
+            state.msgs[m.id] = 'Gate action failed (500).';
+            render();
+          }};
+        }} else if (m.type === 'detail_menu') {{
+          if (!state.steps[m.id]) {{
+            document.getElementById('openDet_' + m.id).onclick = () => {{ state.steps[m.id] = 1; state.checks[m.id + '_menu'] = false; render(); }};
+          }} else {{
+            document.getElementById('backDet_' + m.id).onclick = () => {{ state.steps[m.id] = 0; state.checks[m.id + '_menu'] = false; render(); }};
+            document.getElementById('moreDet_' + m.id).onclick = () => {{ state.checks[m.id + '_menu'] = !state.checks[m.id + '_menu']; render(); }};
+            const mb = document.getElementById('mBenign_' + m.id);
+            if (mb) mb.onclick = () => {{ state.msgs[m.id] = 'Bookmarked.'; state.checks[m.id + '_menu'] = false; render(); }};
+            const mc = document.getElementById('mCrash_' + m.id);
+            if (mc) mc.onclick = () => {{
+              markBug(m.bugId);
+              console.error('Detail menu handler crashed for ' + m.id);
+              state.checks[m.id + '_menu'] = false;
+              state.msgs[m.id] = 'Menu error.';
+              render();
+            }};
+          }}
+        }} else if (m.type === 'scrollable_section') {{
+          document.getElementById('deep_' + m.id).onclick = () => {{
+            markBug(m.bugId);
+            throw new ReferenceError('Footer exporter missing in ' + m.id);
           }};
         }}
       }}

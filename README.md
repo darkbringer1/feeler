@@ -11,8 +11,8 @@ No hand-written E2E scripts. No screenshots or vision models. No per-click LLM b
 ![Playwright](https://img.shields.io/badge/Playwright-Chromium-2ead3b?style=flat-square)
 ![macOS AX](https://img.shields.io/badge/macOS-AXUIElement-0ea5e9?style=flat-square)
 ![iOS XCUITest](https://img.shields.io/badge/iOS-XCUITest%20Simulator-6366f1?style=flat-square)
-![Policy Size](https://img.shields.io/badge/policy-204%20KB%20(50K%20params)-10b981?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-17%20passing-22c55e?style=flat-square)
+![Policy Size](https://img.shields.io/badge/policy-205%20KB%20(50K%20params)-10b981?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-20%20passing-22c55e?style=flat-square)
 
 </div>
 
@@ -33,24 +33,26 @@ Every team ships UI bugs that hide behind 3–6 clicks: a wizard step that throw
 
 ---
 
-## Zero-shot impact on 4 unseen apps
+## Zero-shot impact on 5 unseen apps (34 seeded bugs)
 
-Trained **only** on 600 procedurally generated SPAs (`checkpoints/rattle_proc_ppo.pt`) — **zero training exposure** to `shop`, `tasks`, `crm`, or `banking` (28 total realistic seeded bugs across 4 distinct domains and layouts). **Rattle PPO beats both Random Monkey and Least-Clicked on every single metric.**
+Trained **only** on 700 procedurally generated SPAs (`checkpoints/rattle_proc_ppo.pt`, 205.7 KB, 32 features) — **zero training exposure** to `shop`, `tasks`, `crm`, `banking`, or `async_app` (34 realistic seeded bugs including async loading spinners, infinite hangs, disabled-until-ready tiles, detail `More` menus, and below-the-fold scroll controls). **Rattle PPO sweeps both Random Monkey and Least-Clicked on every single metric.**
 
-![Zero-shot benchmark across 4 unseen apps](docs/assets/zero-shot-benchmark.svg)
+![Zero-shot benchmark across 5 unseen apps](docs/assets/zero-shot-benchmark.svg)
 
 | Agent | Mean Reward | Mean States | Bugs / ep | Total Unique Bugs | Steps → 3 Bugs | Wasted % |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Random Monkey | 14.77 | 19.3 | 2.27 | 23 / 28 | 52.1 | 24.4% |
-| Least-Clicked Heuristic | 29.70 | 28.1 | 4.43 | 24 / 28 | 29.5 | 18.4% |
-| **Rattle PPO (`t=1.0`)** | 32.61 | **31.1** | 4.42 | **27 / 28** | **28.7** | **6.5%** |
-| **Rattle PPO (`t=0.5`)** | **33.27** | 30.9 | **4.55** | 25 / 28 | 29.5 | 6.8% |
+| Random Monkey | 12.17 | 16.9 | 2.28 | 29 / 34 | 52.4 | 31.7% |
+| Least-Clicked Heuristic | 26.29 | 24.7 | 4.38 | 30 / 34 | 29.1 | 28.2% |
+| **Rattle PPO (`t=1.0`)** | 32.27 | **27.6** | 4.92 | **32 / 34** | 22.6 | 19.4% |
+| **Rattle PPO (`t=0.5`)** | 32.23 | 26.5 | 4.96 | 30 / 34 | 24.3 | 15.9% |
+| **Rattle PPO (`greedy`)** | **33.02** | 24.8 | **5.20** | 26 / 34 | **19.6** | **11.8%** |
 
 ### Per-app zero-shot highlights
-- **Cartwright Storefront (`apps/shop.html`, 8 bugs):** Hit **8/8** bugs (`4.80` bugs/ep vs `Least-Clicked` `4.00`) while cutting wasted clicks from **17.5% → 3.7%**.
-- **Kestrel Sprint Board (`apps/tasks.html`, 6 bugs):** Only agent to uncover **6/6** bugs (including the 4-step `modal_urgent_crash` missed by `Least-Clicked`), cutting waste from **29.0% → 8.0%**.
-- **Meridian CRM (`apps/crm.html`, 7 bugs):** Averaged **5.30** bugs/ep (vs `Least-Clicked` `4.80`), hit 3 bugs in **14.3 steps** (nearly 2× faster than `Least-Clicked`'s `23.6`), and surfaced the 5-step `wizard_step3_crash` with **2.3%** waste.
-- **Harbor Treasury (`apps/banking.html`, 7 bugs):** Hit **7/7** bugs, averaged **5.30** bugs/ep (vs `4.90`), and reached 3 bugs in **22.9 steps** (vs `26.4` / `49.9`).
+- **Pulse Ops Async Console (`apps/async_app.html`, 6 edge-case bugs):** `Least-Clicked` choked on spinners & scrolling (`3.00` bugs/ep, `4/6` union, `76.8%` wasted). **Rattle PPO** hit **6/6** bugs (`t=1.0`/`t=0.5`), averaged **5.00** bugs/ep greedy (**+67%**), reached 3 bugs in **14.0 steps** (vs `30.4`), and cut waste **5.5×** (`76.8% → 14.0%`).
+- **Cartwright Storefront (`apps/shop.html`, 8 bugs):** Averaged **5.10** bugs/ep (vs `Least-Clicked` `4.30`), explored `35.5` states (vs `28.3`), and cut waste to **4.3–6.5%**.
+- **Kestrel Sprint Board (`apps/tasks.html`, 6 bugs):** Only agent to hit **6/6** bugs (`4.70–5.00` bugs/ep vs `4.30`), cutting steps-to-3-bugs from **33.4 → 20.0**.
+- **Meridian CRM (`apps/crm.html`, 7 bugs):** Reached 3 bugs in **18.0–18.6 steps** (vs `20.9` / `53.2`) with `40.41` reward (vs `36.76`).
+- **Harbor Treasury (`apps/banking.html`, 7 bugs):** Hit **7/7** bugs, averaged **5.40–6.00** bugs/ep (vs `4.90`), and reached 3 bugs in **14.0 steps** (vs `20.9` / `49.9`).
 
 ---
 
@@ -113,11 +115,11 @@ uv run python -m rattle.scan_macos --crash-on-wipe       # live scan with real S
 
 ---
 
-## Trains in ~6 minutes on a laptop
+## Trains on a laptop CPU (700 procedural apps)
 
-No cluster, no RTX GPU required. Because `rattle` operates on structured DOM/Accessibility features instead of raw pixels, the entire 50,050-parameter policy trains across 600 procedural apps on Apple Silicon CPU at **~102 browser steps/second**.
+No cluster, no RTX GPU required. Because `rattle` operates on 32 structured UI features instead of raw pixels, the 50,306-parameter v2 policy trains across 700 procedural SPAs (including real async loading delays, infinite spinners, disabled gates, detail menus, and scrollable footers) in ~11.6 minutes on Apple Silicon CPU.
 
-![600-episode procedural PPO training curve](docs/assets/training-curve.svg)
+![700-episode procedural PPO training curve](docs/assets/training-curve.svg)
 
 Every episode of `make train-proc` generates a brand-new SPA in memory (`rattle/gen_app.py`) with randomized navigation layouts (sidebar vs top bar), views, forms, multi-step wizards, filter combinations, bulk-checkbox tables, flipping toggle buttons, counter distractors, and failure modes.
 
@@ -127,10 +129,10 @@ Every episode of `make train-proc` generates a brand-new SPA in memory (`rattle/
 
 ```mermaid
 flowchart LR
-    A["Live UI<br/>(Playwright DOM ·<br/>macOS AXUIElement ·<br/>iOS XCUITest)"] --> B["28 App-Agnostic Features<br/>per interactive node<br/>(role, layout, form state, click memory)"]
-    B --> C["Self-Attention Pointer Policy<br/>50K params · 204 KB<br/>scores every valid element"]
-    C --> D["Execute Action<br/>click / fill / select / toggle"]
-    D --> E["Browser Failure Detectors<br/>pageerror · console.error<br/>HTTP 5xx · dead CTA"]
+    A["Live UI<br/>(Playwright DOM ·<br/>macOS AXUIElement ·<br/>iOS XCUITest)"] --> B["32 App-Agnostic Features<br/>per candidate node<br/>(role, layout, form/loading/scroll state, click memory)"]
+    B --> C["Self-Attention Pointer Policy<br/>50K params · 205 KB<br/>scores elements + WAIT + SCROLL"]
+    C --> D["Execute Action<br/>click / fill / select / WAIT / SCROLL"]
+    D --> E["Browser &amp; Native Detectors<br/>pageerror · console.error · HTTP 5xx<br/>infinite spinner hang · dead CTA · crash"]
     E --> F["PPO Update<br/>novel state + failure reward<br/>loop &amp; waste penalties"]
     F -.-> C
 ```
@@ -207,13 +209,14 @@ rattle/
 │   ├── rattle-ax/      # 145 KB Swift AXUIElement JSON-RPC bridge (zero dependencies)
 │   ├── rattle-ios/     # Official Apple XCUITest HTTP/JSON bridge (XcodeGen project.yml)
 │   └── DemoApp/        # Native SwiftUI macOS benchmark app (LedgerMac, 5 bugs + SIGTRAP)
-├── apps/               # 4 held-out zero-shot web benchmark SPAs (28 realistic bugs)
+├── apps/               # 5 held-out zero-shot web benchmark SPAs (34 realistic bugs)
 │   ├── shop.html       # Storefront & checkout (8 bugs)
 │   ├── tasks.html      # Sprint board & modals (6 bugs)
 │   ├── crm.html        # CRM with 3-step wizard, bulk delete & pagination (7 bugs)
-│   └── banking.html    # Treasury with 6-step wire modal & flipping toggles (7 bugs)
+│   ├── banking.html    # Treasury with 6-step wire modal & flipping toggles (7 bugs)
+│   └── async_app.html  # Pulse Ops: async spinners, hangs, disabled tiles, scroll & menus (6 bugs)
 ├── tests/
-│   ├── test_rattle.py  # 14 web + policy + scan unit/integration tests
+│   ├── test_rattle.py  # 17 web + policy + scan + WAIT/SCROLL/hang tests
 │   └── test_macos.py   # 3 live macOS AXUIElement + SwiftUI SIGTRAP crash tests
 ├── docs/
 │   ├── findings.md     # Field findings across 4-app suite, drawDB, LedgerMac & Glean
@@ -233,4 +236,5 @@ rattle/
 - [x] Rebalanced failure-vs-novelty reward ratio — zero-shot 6-for-6 metric sweep over `Least-Clicked` (`27/28` unique bugs, `4.55` bugs/ep, `6.5%` waste)
 - [x] Native macOS Accessibility (`AXUIElement`) Swift bridge + zero-shot Web→SwiftUI transfer benchmark (`+36%` states, `2.6%` waste, real `SIGTRAP` crash capture)
 - [x] Official Apple XCUITest (`XCUIApplication`) iOS Simulator HTTP bridge — verified zero-shot on Glean iOS (`iPhone 17 Pro`, 16 unique screens in 20 taps, 80% novelty)
-- [ ] Optional on-device CoreML / ONNX export for running the 204 KB policy directly inside Xcode UI tests without Python
+- [x] v2 edge-case upgrade: learned `WAIT` & `SCROLL_DOWN` actions, `is_loading` detection across Web/macOS/iOS, infinite-spinner hang detection, disabled-gate & menu training (`32/34` bugs, `5.20` bugs/ep greedy across 5 unseen apps)
+- [ ] Optional on-device CoreML / ONNX export for running the 205 KB policy directly inside Xcode UI tests without Python

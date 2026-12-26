@@ -82,6 +82,16 @@ Built an official Apple `XCUITest` (`XCUIApplication` + `Network.framework` `NWL
 
 ---
 
+## 6. v2 Edge-Case Upgrade (Learned `WAIT`, `SCROLL_DOWN`, Infinite Hangs & 5-App Sweep)
+
+Upgraded the shared feature contract to 32 dims (`is_wait_action`, `is_scroll_action`, `screen_is_loading`, `screen_can_scroll`) across Playwright (`[aria-busy]`, `[role="progressbar"]`, in-flight fetches), macOS (`AXProgressIndicator` / `AXBusyIndicator`), and iOS (`.activityIndicator` / `.progressIndicator`). Added 4 real-world edge-case modules to `rattle/gen_app.py` (async loaders + 35% infinite-spinner hangs, DrawDB-style disabled-until-ready tiles, list→detail→`More` menus, below-the-fold scrollable sections) and a 5th unseen held-out app (`apps/async_app.html`, 6 bugs).
+
+- **700-episode procedural v2 training** (50,306 params, 205.7 KB, 11.6 min on CPU) swept all 5 unseen held-out apps (34 total seeded bugs):
+  - **Aggregate:** Rattle PPO (`greedy`) hit **5.20 bugs/ep** (vs `Least-Clicked` `4.38`, `Random` `2.28`), **19.6 steps to 3 bugs** (vs `29.1` / `52.4`), and **11.8% waste** (vs `28.2%` / `31.7%`). `t=1.0` uncovered **32 / 34** unique bugs zero-shot.
+  - **On `async_app.html` (edge-case stress test):** `Least-Clicked` collapsed to **3.00 bugs/ep, 4/6 union, 76.8% waste**; Rattle PPO hit **6/6 bugs** (`t=1.0`/`t=0.5`) and **5.00 bugs/ep greedy** with **14.0% waste** (**5.5× less waste**, **2.2× faster** to 3 bugs).
+
+---
+
 ## Next Engineering Priorities
 
 1. **Optional CoreML / ONNX export** of the 204 KB `CandidateScorerPolicy` so iOS/macOS XCUITest suites can run exploratory sweeps natively in Swift with zero Python runtime.

@@ -35,6 +35,7 @@ struct SnapshotResponse: Encodable {
     let crashed: Bool
     let error: String?
     let inModal: Bool
+    let isLoading: Bool
     let heading: String
     let domDigest: String
     let rawDigest: String
@@ -132,11 +133,11 @@ final class AXSession {
 
     func snapshot(pid: pid_t) -> SnapshotResponse {
         if kill(pid, 0) != 0 {
-            return SnapshotResponse(ok: false, crashed: true, error: "process_exited", inModal: false, heading: "", domDigest: "", rawDigest: "", elements: [])
+            return SnapshotResponse(ok: false, crashed: true, error: "process_exited", inModal: false, isLoading: false, heading: "", domDigest: "", rawDigest: "", elements: [])
         }
         let appEl = AXUIElementCreateApplication(pid)
         guard let windows: [AXUIElement] = axAttr(appEl, kAXWindowsAttribute), !windows.isEmpty else {
-            return SnapshotResponse(ok: true, crashed: false, error: nil, inModal: false, heading: "", domDigest: "no_window", rawDigest: "no_window", elements: [])
+            return SnapshotResponse(ok: true, crashed: false, error: nil, inModal: false, isLoading: false, heading: "", domDigest: "no_window", rawDigest: "no_window", elements: [])
         }
 
         // Prefer frontmost menu, popover, sheet, or modal dialog if one is open; otherwise main/first window.
@@ -171,11 +172,6 @@ final class AXSession {
         }) {
             rootEl = modalWin
             inModal = true
-        } else if windows.count > 1, let floating = windows.first(where: {
-            !CFEqual($0, mainWin) && (axFrame($0)?.width ?? 0) >= 60 && (axFrame($0)?.height ?? 0) >= 40
-        }) {
-            rootEl = floating
-            inModal = true
         } else {
             let subrole = axString(mainWin, kAXSubroleAttribute)
             if subrole == "AXDialog" || subrole == "AXSheet" || subrole == "AXSystemDialog" {
@@ -190,6 +186,7 @@ final class AXSession {
 
         var rawItems: [(el: AXUIElement, role: String, axRole: String, label: String, value: String, placeholder: String, id: String, frame: CGRect, isEmpty: Bool, isActive: Bool, isNav: Bool)] = []
         var staticTexts: [String] = []
+        var isLoading = false
         var visited = 0
 
         func walk(_ node: AXUIElement, depth: Int, inTabGroup: Bool) {
@@ -198,6 +195,10 @@ final class AXSession {
 
             let axRole = axString(node, kAXRoleAttribute)
             let axSubrole = axString(node, kAXSubroleAttribute)
+
+            if axRole == "AXProgressIndicator" || axRole == "AXBusyIndicator" {
+                if let f = axFrame(node), f.width >= 2, f.height >= 2 { isLoading = true }
+            }
 
             // If we hit a sheet inside the window while walking, prefer walking only the sheet.
             if axRole == "AXStaticText" {
@@ -306,6 +307,7 @@ final class AXSession {
             crashed: false,
             error: nil,
             inModal: inModal,
+            isLoading: isLoading,
             heading: heading,
             domDigest: domDigest,
             rawDigest: rawDigest,

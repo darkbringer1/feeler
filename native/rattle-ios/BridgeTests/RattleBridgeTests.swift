@@ -39,6 +39,7 @@ struct IOSSnapshotResponse: Encodable {
     let appState: Int
     let error: String?
     let inModal: Bool
+    let isLoading: Bool
     let heading: String
     let domDigest: String
     let rawDigest: String
@@ -167,13 +168,13 @@ final class RattleBridgeTests: XCTestCase {
         if state == .notRunning {
             return IOSSnapshotResponse(
                 ok: false, crashed: true, appState: Int(state.rawValue), error: "app_not_running",
-                inModal: false, heading: "", domDigest: "crashed", rawDigest: "crashed", elements: []
+                inModal: false, isLoading: false, heading: "", domDigest: "crashed", rawDigest: "crashed", elements: []
             )
         }
         guard let rootSnap = try? targetApp.snapshot() else {
             return IOSSnapshotResponse(
                 ok: false, crashed: false, appState: Int(state.rawValue), error: "snapshot_failed",
-                inModal: false, heading: "", domDigest: "err", rawDigest: "err", elements: []
+                inModal: false, isLoading: false, heading: "", domDigest: "err", rawDigest: "err", elements: []
             )
         }
 
@@ -198,6 +199,7 @@ final class RattleBridgeTests: XCTestCase {
 
         var rawItems: [(snap: XCUIElementSnapshot, role: String, axName: String, label: String, val: String, placeholder: String, isEmpty: Bool, isActive: Bool, isNav: Bool)] = []
         var staticTexts: [String] = []
+        var isLoading = false
         var heading = ""
         var visited = 0
 
@@ -206,6 +208,10 @@ final class RattleBridgeTests: XCTestCase {
             // Never tap keys or Dictate inside the iOS software keyboard.
             if node.elementType == .keyboard { return }
             visited += 1
+
+            if (node.elementType == .activityIndicator || node.elementType == .progressIndicator) && node.frame.width >= 2 && node.frame.height >= 2 {
+                isLoading = true
+            }
 
             if node.elementType == .staticText {
                 let t = node.label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -313,6 +319,7 @@ final class RattleBridgeTests: XCTestCase {
             appState: Int(state.rawValue),
             error: nil,
             inModal: inModal,
+            isLoading: isLoading,
             heading: heading.isEmpty ? "iOS" : heading,
             domDigest: domDigest,
             rawDigest: rawDigest,

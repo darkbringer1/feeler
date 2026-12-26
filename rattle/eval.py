@@ -14,8 +14,8 @@ import torch
 from rattle.env import FEATURE_DIM, PlaywrightUIEnv
 from rattle.policy import CandidateScorerPolicy
 
-ALL_BENCHMARK_APPS = ("shop", "tasks", "crm", "banking")
-EXPECTED_BUG_COUNTS = {"shop": 8, "tasks": 6, "crm": 7, "banking": 7}
+ALL_BENCHMARK_APPS = ("shop", "tasks", "crm", "banking", "async_app")
+EXPECTED_BUG_COUNTS = {"shop": 8, "tasks": 6, "crm": 7, "banking": 7, "async_app": 6}
 
 
 @dataclass

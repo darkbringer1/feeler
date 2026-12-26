@@ -261,3 +261,59 @@ def test_scan_url_and_compare_reports_diff(tmp_path) -> None:
     assert len(diff["fixed"]) == 1
     assert len(diff["regressions"]) == 0
     assert len(diff["persisting"]) == 0
+
+
+def test_async_loading_wait_and_infinite_spinner_hang() -> None:
+    env = PlaywrightUIEnv("async_app", max_steps=15, wait_step_ms=180)
+    try:
+        env.reset()
+        # 1. Delayed async load: clicking Generate Audit starts a 140ms spinner -> WAIT reveals Inspect Anomalies -> crash!
+        _, _, _, _, info_start = _click_by_label(env, "Generate Audit")
+        assert not info_start.new_failures  # must NOT falsely flag as dead while loading!
+        assert any(e["label"] == "WAIT" for e in env.current_elements())
+
+        _, _, rew_wait, _, info_wait = _click_by_label(env, "WAIT")
+        assert info_wait.dom_changed is True
+        assert rew_wait > 0.5  # positive credit for waiting out a spinner
+        assert any("Inspect Anomalies" in e["label"] for e in env.current_elements())
+
+        _, _, rew_crash, _, info_crash = _click_by_label(env, "Inspect Anomalies")
+        assert any(f.startswith("pageerror:") for f in info_crash.new_failures)
+        assert "async_report_crash" in info_crash.seeded_bugs_hit
+        assert rew_crash > 4.0
+
+        # 2. Infinite spinner hang: waiting twice while spinner never clears triggers hang: failure!
+        _click_by_label(env, "Sync Legacy Cluster")
+        _click_by_label(env, "WAIT")
+        _, _, rew_hang, _, info_hang = _click_by_label(env, "WAIT")
+        assert any(f.startswith("hang:") for f in info_hang.new_failures)
+        assert "infinite_spinner_hang" in info_hang.seeded_bugs_hit
+        assert rew_hang > 4.0
+    finally:
+        env.close()
+
+
+def test_scroll_below_fold_and_disabled_gate_unlock() -> None:
+    env = PlaywrightUIEnv("async_app", max_steps=20)
+    try:
+        env.reset()
+        # Disabled gate: Provision Node is disabled until a clickable tile is selected.
+        _click_by_label(env, "Provision")
+        assert not any("Provision Node" in e["label"] for e in env.current_elements())
+        _click_by_label(env, "US-East Primary")
+        assert any("Provision Node" in e["label"] for e in env.current_elements())
+        _, _, _, _, info_500 = _click_by_label(env, "Provision Node")
+        assert any(f.startswith("http500:") for f in info_500.new_failures)
+        assert "disabled_gate_500" in info_500.seeded_bugs_hit
+
+        # Below-the-fold scroll: Export Raw Snapshot is hidden until SCROLL_DOWN is chosen.
+        _click_by_label(env, "Metrics")
+        assert not any("Export Raw Snapshot" in e["label"] for e in env.current_elements())
+        assert any(e["label"] == "SCROLL_DOWN" for e in env.current_elements())
+        _click_by_label(env, "SCROLL_DOWN")
+        assert any("Export Raw Snapshot" in e["label"] for e in env.current_elements())
+        _, _, _, _, info_scroll = _click_by_label(env, "Export Raw Snapshot")
+        assert any(f.startswith("pageerror:") for f in info_scroll.new_failures)
+        assert "below_fold_crash" in info_scroll.seeded_bugs_hit
+    finally:
+        env.close()
