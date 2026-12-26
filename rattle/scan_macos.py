@@ -125,6 +125,7 @@ def scan_macos(
     temperature: float = 0.8,
     include_dead: bool = True,
     safe_mode: bool = False,
+    verbose: bool = False,
     seed: int = 42,
     out_path: Path | None = None,
 ) -> dict:
@@ -161,6 +162,10 @@ def scan_macos(
                 total_steps += 1
                 trace.append(info.action_detail)
                 last_info = info
+                if verbose:
+                    tag = "NEW" if info.new_state else ("CHG" if info.dom_changed else "NOP")
+                    fail_txt = f" FAIL={info.new_failures}" if info.new_failures else ""
+                    print(f"  [ep {ep} s{step_i:02d}] {tag} | {info.action_detail} (elems={info.num_elements}){fail_txt}")
                 for sig, raw in zip(info.new_failures, info.raw_failures):
                     kind = _classify_native(sig)
                     if kind == "dead" and not include_dead:
@@ -210,6 +215,7 @@ def main() -> None:
     parser.add_argument("--pid", type=int, default=None, help="Attach to running macOS app PID")
     parser.add_argument("--safe", action="store_true", help="Block destructive/auth/billing/external controls")
     parser.add_argument("--dry-run", action="store_true", help="Only print AX snapshot without clicking")
+    parser.add_argument("--verbose", action="store_true", help="Print every action and state transition live")
     parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/rattle_proc_ppo.pt"))
     parser.add_argument("--episodes", type=int, default=5)
     parser.add_argument("--steps", type=int, default=45)
@@ -257,6 +263,7 @@ def main() -> None:
         steps=args.steps,
         temperature=args.temperature,
         safe_mode=safe_mode,
+        verbose=args.verbose,
         seed=args.seed,
         out_path=args.out,
     )
