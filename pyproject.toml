@@ -19,6 +19,7 @@ dev = [
 rattle-train = "rattle.train:main"
 rattle-eval = "rattle.eval:main"
 rattle-scan = "rattle.scan:main"
+rattle-macos = "rattle.scan_macos:main"
 
 [build-system]
 requires = ["hatchling"]

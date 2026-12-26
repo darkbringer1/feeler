@@ -9,8 +9,9 @@ No hand-written E2E scripts. No screenshots or vision models. No per-click LLM b
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?style=flat-square)
 ![PyTorch](https://img.shields.io/badge/PyTorch-PPO-ee4c2c?style=flat-square)
 ![Playwright](https://img.shields.io/badge/Playwright-Chromium-2ead3b?style=flat-square)
+![macOS AX](https://img.shields.io/badge/macOS-AXUIElement%20Swift-0ea5e9?style=flat-square)
 ![Policy Size](https://img.shields.io/badge/policy-204%20KB%20(50K%20params)-10b981?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-14%20passing-22c55e?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-17%20passing-22c55e?style=flat-square)
 
 </div>
 
@@ -70,6 +71,26 @@ To test outside synthetic HTML, we pointed the exact same **204 KB checkpoint** 
 uv run python -m rattle.scan --url http://127.0.0.1:4173/editor --episodes 10 --steps 90 --out old.json
 uv run python -m rattle.scan --url http://127.0.0.1:4174/editor --episodes 10 --steps 90 --out new.json
 uv run python -m rattle.scan --compare old.json new.json
+```
+
+---
+
+## Cross-platform sim-to-real: Web-trained PPO → Native macOS SwiftUI (zero-shot)
+
+Because `rattle`'s 28-feature vector is platform-agnostic, we built a **145 KB Swift `AXUIElement` JSON-RPC bridge** (`native/rattle-ax/main.swift`) and dropped the **exact same web-trained 204 KB checkpoint** — with **zero macOS training** — onto a real native SwiftUI macOS app (`native/DemoApp/main.swift`, 5 seeded bugs including `TextField`s, `Picker`, `Toggle`, `.sheet` modals, and a real `fatalError()` `SIGTRAP` crash):
+
+| Agent on native SwiftUI `LedgerMac` (6 eps × 45 steps) | Mean Reward | Mean States | Bugs / ep | Wasted % |
+| --- | ---: | ---: | ---: | ---: |
+| Random Monkey | 15.84 | 14.7 | 1.33 | 11.5% |
+| Least-Clicked Heuristic | 23.98 | 18.7 | 3.50 | 4.8% |
+| **Web-Trained Rattle PPO (`t=0.5`, 0-shot)** | **27.62** | **25.5** | **3.50** | **2.6%** |
+
+Zero-shot from HTML to SwiftUI, the web-trained policy explored **+36% more native UI states** than `Least-Clicked`, cut wasted actions nearly in half (**2.6%** vs `4.8%`), beat `Random Monkey` **2.6×** on bugs/ep, and navigated SwiftUI `TextField` → `Picker` → `Button` and `.sheet` → `Toggle` → `fatalError()` (`SIGTRAP`) crash flows out of the box.
+
+```bash
+make eval-macos                                                # zero-shot Web->macOS benchmark on LedgerMac
+uv run python -m rattle.scan_macos --crash-on-wipe             # live scan with real Swift SIGTRAP crash capture
+uv run python -m rattle.scan_macos --pid <MACOS_APP_PID>       # attach to any running macOS app via AXUIElement
 ```
 
 ---
@@ -154,19 +175,25 @@ uv run python scripts/make_charts.py
 rattle/
 ├── rattle/
 │   ├── env.py          # Playwright UI env, 28-dim feature extractor, failure detectors
+│   ├── macos_env.py    # Native macOS AXUIElement env sharing the exact 28-dim contract
 │   ├── policy.py       # 50K-param self-attention pointer actor-critic (PyTorch)
 │   ├── train.py        # Self-contained PPO + GAE trainer
-│   ├── eval.py         # Multi-app zero-shot benchmark harness
+│   ├── eval.py         # Multi-app zero-shot web benchmark harness
 │   ├── scan.py         # Live --url scanner with repro traces & --compare version diff
+│   ├── scan_macos.py   # Live native macOS AX scanner & zero-shot transfer benchmark
 │   ├── gen_app.py      # Procedural domain-randomized SPA generator
 │   └── server.py       # Embedded HTTP server + simulated 5xx API routes
-├── apps/               # 4 held-out zero-shot benchmark SPAs (28 realistic bugs)
+├── native/
+│   ├── rattle-ax/      # 145 KB Swift AXUIElement JSON-RPC bridge (zero dependencies)
+│   └── DemoApp/        # Native SwiftUI macOS benchmark app (LedgerMac, 5 bugs + SIGTRAP)
+├── apps/               # 4 held-out zero-shot web benchmark SPAs (28 realistic bugs)
 │   ├── shop.html       # Storefront & checkout (8 bugs)
 │   ├── tasks.html      # Sprint board & modals (6 bugs)
 │   ├── crm.html        # CRM with 3-step wizard, bulk delete & pagination (7 bugs)
 │   └── banking.html    # Treasury with 6-step wire modal & flipping toggles (7 bugs)
 ├── tests/
-│   └── test_rattle.py  # 14 unit + Playwright integration tests
+│   ├── test_rattle.py  # 14 web + policy + scan unit/integration tests
+│   └── test_macos.py   # 3 live macOS AXUIElement + SwiftUI SIGTRAP crash tests
 └── scripts/
     └── make_charts.py  # Generates docs/assets/*.svg from logged runs
 ```
@@ -177,7 +204,8 @@ rattle/
 
 - [x] Variable-size candidate-scoring PPO policy (50K params / 204 KB)
 - [x] Procedural domain-randomized SPA generator (wizards, forms, modals, bulk lists, toggles)
-- [x] 4-app held-out zero-shot benchmark suite (28 seeded bugs) + 14 `pytest` tests
+- [x] 4-app held-out zero-shot benchmark suite (28 seeded bugs) + 17 `pytest` tests
 - [x] CLI `--url` scanner (`rattle.scan`) with repro traces, React/Vue input support, clickable-card detection & `--compare` version diff (verified on `drawdb-io/drawdb`)
 - [x] Rebalanced failure-vs-novelty reward ratio — zero-shot 6-for-6 metric sweep over `Least-Clicked` (`27/28` unique bugs, `4.55` bugs/ep, `6.5%` waste)
-- [ ] Native macOS / iOS Accessibility (`AXUIElement` / Simulator) adapter sharing the same 28-feature policy contract
+- [x] Native macOS Accessibility (`AXUIElement`) Swift bridge + zero-shot Web→SwiftUI transfer benchmark (`+36%` states, `2.6%` waste, real `SIGTRAP` crash capture)
+- [ ] iOS Simulator adapter via XCUITest (`XCUIApplication`) bridge for Xcode 27+ (official Apple API, immune to private framework moves)

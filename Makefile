@@ -1,4 +1,4 @@
-.PHONY: setup test train train-proc eval smoke clean
+.PHONY: setup test train train-proc eval eval-macos smoke clean
 
 setup:
 	uv sync --python 3.12 --group dev
@@ -19,5 +19,8 @@ train-proc:
 eval:
 	uv run python -m rattle.eval --app all --checkpoint checkpoints/rattle_proc_ppo.pt --episodes 10 --steps 60
 
+eval-macos:
+	uv run python -m rattle.scan_macos --benchmark --episodes 6 --steps 45
+
 clean:
-	rm -rf checkpoints runs __pycache__ rattle/__pycache__ tests/__pycache__ .pytest_cache
+	rm -rf checkpoints runs native/bin __pycache__ rattle/__pycache__ tests/__pycache__ .pytest_cache
