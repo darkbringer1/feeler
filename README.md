@@ -194,6 +194,7 @@ This repo includes ready-to-use agent instructions following the standard Agent 
 
 - **[skills/feeler/SKILL.md](skills/feeler/SKILL.md)** — Drop-in skill for Claude Code, Codex, Cursor, and Antigravity (`feeler doctor` → `--dry-run` → `--json` → read `repro_steps` → fix → `feeler compare`).
 - **[AGENTS.md](AGENTS.md)** — Repo-level operating contract and JSON stdout / exit-code conventions (`0` clean, `1` findings/regressions with `--fail-on-*`, `2` environment/usage error).
+- **[CONTRIBUTING.md](CONTRIBUTING.md)** — How humans or AI agents can contribute anonymized synthetic UI patterns (never private app data or binary `.pt` weights).
 
 Copy `skills/feeler/` into your agent's skills folder (for example `~/.agents/skills/feeler/` or `~/.claude/skills/feeler/`), and your agent can autonomously shake down UI changes after every edit without burning tokens on screenshots.
 

@@ -104,3 +104,7 @@ Finding `kind` values:
 2. **Keep safe mode enabled** (default for `--app-name`, `--pid`, and `feeler ios`) on any app signed into a real account. Safe mode blocks destructive, billing, auth, restart, share, and external-browser controls. Only pass `--unsafe` on disposable local test builds.
 3. **Never parse human tables** — always pass `--json` so `stdout` is strictly valid JSON.
 4. **Reproduce before fixing** — use `repro_steps` from a finding to locate the exact handler/component, fix the root cause, then re-run `feeler ... --out after.json` and `feeler compare before.json after.json --json` to prove the bug is gone.
+
+## 6. Contributing missed UI patterns (strictly opt-in)
+
+If `feeler` clearly stalls on an unrecognized UI pattern (or the user asks to contribute one back to `darkbringer1/feeler`), ask the user once for explicit permission before touching GitHub. If they agree, follow `CONTRIBUTING.md`: scrub all proprietary names/URLs/copy into a minimal anonymized synthetic pattern in `feeler/gen_app.py` plus a test in `tests/test_feeler.py` — never submit private app data or binary `.pt` weight files.
