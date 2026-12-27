@@ -12,7 +12,7 @@ No hand-written E2E scripts. No screenshots or vision models. No per-click LLM b
 ![macOS AX](https://img.shields.io/badge/macOS-AXUIElement-0ea5e9?style=flat-square)
 ![iOS XCUITest](https://img.shields.io/badge/iOS-XCUITest%20Simulator-6366f1?style=flat-square)
 ![Policy Size](https://img.shields.io/badge/policy-205%20KB%20(50K%20params)-10b981?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-20%20passing-22c55e?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-23%20passing-22c55e?style=flat-square)
 
 <sub>Built by <a href="https://dogukaan.dev/">Doğukaan Kılıçarslan</a> · Field-tested live on <a href="https://glean.dogukaan.dev/?ref=feeler">Glean</a> (<a href="https://apps.apple.com/app/id6795290477?ct=feeler-readme&mt=8">App Store</a>)</sub>
 
@@ -153,14 +153,60 @@ Two design choices make RL work on real UIs where naive agents collapse:
 
 ---
 
-## Quick start
+## CLI & AI Agents
+
+`feeler` ships with its **205 KB pretrained v2 policy bundled inside the package** (`feeler/weights/feeler_v2.pt`), so humans and AI coding agents can run it immediately against any app from any directory — zero training required.
+
+### Install the CLI
+
+```bash
+# Install globally as a CLI tool (bundled 205 KB weights included)
+uv tool install git+https://github.com/darkbringer1/feeler
+
+# Or from a local clone
+git clone https://github.com/darkbringer1/feeler.git && cd feeler
+make setup
+```
+
+### Run from the terminal (or inside an AI agent loop)
+
+```bash
+# 1. Check weights, Playwright, macOS AX, and booted iOS Simulators
+feeler doctor --json
+
+# 2. Scan a local web app (pure JSON stdout + exit code 1 if bugs found)
+feeler web http://127.0.0.1:3000 --episodes 3 --steps 60 --out before.json --json --fail-on-findings
+
+# 3. Scan a native macOS app (safe mode ON by default for live apps)
+feeler macos --app-name MyApp --dry-run --json
+feeler macos --app-name MyApp --steps 40 --json --fail-on-findings
+
+# 4. Scan an iOS Simulator app (auto-detects booted Simulator UDID + Reduce Motion)
+feeler ios com.example.myapp --steps 40 --json --fail-on-findings
+
+# 5. Diff before vs after a fix (exit code 1 only on new regressions)
+feeler compare before.json after.json --json --fail-on-regressions
+```
+
+### Give `feeler` to your AI coding agent
+
+This repo includes ready-to-use agent instructions following the standard Agent Skills format:
+
+- **[skills/feeler/SKILL.md](skills/feeler/SKILL.md)** — Drop-in skill for Claude Code, Codex, Cursor, and Antigravity (`feeler doctor` → `--dry-run` → `--json` → read `repro_steps` → fix → `feeler compare`).
+- **[AGENTS.md](AGENTS.md)** — Repo-level operating contract and JSON stdout / exit-code conventions (`0` clean, `1` findings/regressions with `--fail-on-*`, `2` environment/usage error).
+
+Copy `skills/feeler/` into your agent's skills folder (for example `~/.agents/skills/feeler/` or `~/.claude/skills/feeler/`), and your agent can autonomously shake down UI changes after every edit without burning tokens on screenshots.
+
+---
+
+## Development & benchmarks
 
 ```bash
 git clone https://github.com/darkbringer1/feeler.git
 cd feeler
 
 make setup       # Python 3.12 venv + PyTorch + Playwright
-make test        # 20 unit, Playwright & macOS AX integration tests
+make test        # 23 unit, CLI, Playwright & macOS AX integration tests
 make train-proc  # train 700 procedural episodes (~11.6 min on CPU)
 make eval        # zero-shot benchmark across all 5 held-out apps
 ```
@@ -168,8 +214,8 @@ make eval        # zero-shot benchmark across all 5 held-out apps
 Run a targeted benchmark on a single app or baselines only:
 
 ```bash
-uv run python -m feeler.eval --app crm,banking --checkpoint checkpoints/feeler_proc_ppo.pt --episodes 10 --steps 60
-uv run python -m feeler.eval --app all --baselines-only --episodes 5 --steps 60
+feeler eval --app crm,banking --checkpoint checkpoints/feeler_proc_ppo.pt --episodes 10 --steps 60
+feeler eval --app all --baselines-only --episodes 5 --steps 60
 ```
 
 Regenerate the README charts after a new training run:
@@ -196,10 +242,12 @@ uv run python scripts/make_charts.py
 ```text
 feeler/
 ├── feeler/
+│   ├── cli.py          # Unified agent-ready CLI (`feeler web|macos|ios|compare|doctor`)
 │   ├── env.py          # Playwright UI env, 32-dim feature extractor, failure detectors
 │   ├── macos_env.py    # Native macOS AXUIElement env sharing the exact 32-dim contract
 │   ├── ios_env.py      # Native iOS Simulator XCUITest env sharing the same 32-dim contract
 │   ├── policy.py       # 50K-param self-attention pointer actor-critic (PyTorch)
+│   ├── weights/        # Bundled 205 KB pretrained v2 checkpoint (`feeler_v2.pt`)
 │   ├── train.py        # Self-contained PPO + GAE trainer
 │   ├── eval.py         # Multi-app zero-shot web benchmark harness
 │   ├── scan.py         # Live --url scanner with repro traces & --compare version diff
@@ -207,6 +255,9 @@ feeler/
 │   ├── scan_ios.py     # Live iOS Simulator XCUITest scanner
 │   ├── gen_app.py      # Procedural domain-randomized SPA generator
 │   └── server.py       # Embedded HTTP server + simulated 5xx API routes
+├── skills/feeler/
+│   └── SKILL.md        # Drop-in Agent Skill for Claude Code, Codex, Cursor & Antigravity
+├── AGENTS.md           # Agent operating guide & JSON/exit-code contract
 ├── native/
 │   ├── feeler-ax/      # 145 KB Swift AXUIElement JSON-RPC bridge (zero dependencies)
 │   ├── feeler-ios/     # Official Apple XCUITest HTTP/JSON bridge (XcodeGen project.yml)
@@ -218,7 +269,7 @@ feeler/
 │   ├── banking.html    # Treasury with 6-step wire modal & flipping toggles (7 bugs)
 │   └── async_app.html  # Pulse Ops: async spinners, hangs, disabled tiles, scroll & menus (6 bugs)
 ├── tests/
-│   ├── test_feeler.py  # 17 web + policy + scan + WAIT/SCROLL/hang tests
+│   ├── test_feeler.py  # 20 web + policy + CLI + WAIT/SCROLL/hang tests
 │   └── test_macos.py   # 3 live macOS AXUIElement + SwiftUI SIGTRAP crash tests
 ├── docs/
 │   ├── findings.md     # Field findings across 4-app suite, drawDB, LedgerMac & Glean
@@ -239,6 +290,7 @@ feeler/
 - [x] Native macOS Accessibility (`AXUIElement`) Swift bridge + zero-shot Web→SwiftUI transfer benchmark (`+36%` states, `2.6%` waste, real `SIGTRAP` crash capture)
 - [x] Official Apple XCUITest (`XCUIApplication`) iOS Simulator HTTP bridge — verified zero-shot on Glean iOS (`iPhone 17 Pro`, 16 unique screens in 20 taps, 80% novelty)
 - [x] v2 edge-case upgrade: learned `WAIT` & `SCROLL_DOWN` actions, `is_loading` detection across Web/macOS/iOS, infinite-spinner hang detection, disabled-gate & menu training (`32/34` bugs, `5.20` bugs/ep greedy across 5 unseen apps)
+- [x] Unified agent-ready `feeler` CLI (`web`, `macos`, `ios`, `compare`, `doctor`) with bundled 205 KB weights, pure `--json` stdout, semantic exit codes & drop-in [skills/feeler/SKILL.md](skills/feeler/SKILL.md)
 - [ ] Optional on-device CoreML / ONNX export for running the 205 KB policy directly inside Xcode UI tests without Python
 
 ---

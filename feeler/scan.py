@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from feeler.env import FEATURE_DIM, PlaywrightUIEnv
-from feeler.policy import CandidateScorerPolicy
+from feeler.policy import CandidateScorerPolicy, default_checkpoint_path
 
 
 @dataclass
@@ -33,6 +33,8 @@ def _classify(sig: str) -> str:
         return "console"
     if sig.startswith("http"):
         return "http5xx"
+    if sig.startswith("hang:"):
+        return "hang"
     if sig.startswith("dead:"):
         return "dead"
     return "other"
@@ -196,7 +198,7 @@ def print_diff(diff: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Scan a live URL with feeler PPO or diff two scan reports")
     parser.add_argument("--url", type=str, default=None, help="Target URL to scan (e.g. http://localhost:5173)")
-    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/feeler_proc_ppo.pt"))
+    parser.add_argument("--checkpoint", type=Path, default=None, help="Path to PPO checkpoint (defaults to bundled 205 KB weights)")
     parser.add_argument("--random", action="store_true", help="Use random baseline instead of checkpoint")
     parser.add_argument("--episodes", type=int, default=5)
     parser.add_argument("--steps", type=int, default=60)
@@ -218,7 +220,7 @@ def main() -> None:
     if not args.url:
         parser.error("Provide --url to scan, or --compare OLD.json NEW.json")
 
-    ckpt = None if args.random else args.checkpoint
+    ckpt = None if args.random else (args.checkpoint or default_checkpoint_path())
     report = scan_url(
         url=args.url,
         checkpoint=ckpt,

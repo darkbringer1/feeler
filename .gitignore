@@ -8,4 +8,5 @@ native/bin/
 native/feeler-ios/.derived/
 native/feeler-ios/FeelerIOSRunner.xcodeproj/
 *.pt
+!feeler/weights/feeler_v2.pt
 *.onnx

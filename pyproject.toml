@@ -16,6 +16,7 @@ dev = [
 ]
 
 [project.scripts]
+feeler = "feeler.cli:main"
 feeler-train = "feeler.train:main"
 feeler-eval = "feeler.eval:main"
 feeler-scan = "feeler.scan:main"
@@ -28,3 +29,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["feeler"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"feeler/weights/feeler_v2.pt" = "feeler/weights/feeler_v2.pt"

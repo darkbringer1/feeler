@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import torch
 import torch.nn as nn
 from torch.distributions import Categorical
 
 from feeler.env import FEATURE_DIM
+
+
+def default_checkpoint_path() -> Path | None:
+    """Resolve the default pretrained policy checkpoint (local override first, then bundled 205 KB weights)."""
+    local = Path("checkpoints/feeler_proc_ppo.pt")
+    if local.exists():
+        return local
+    bundled = Path(__file__).resolve().parent / "weights" / "feeler_v2.pt"
+    if bundled.exists():
+        return bundled
+    return None
 
 
 class CandidateScorerPolicy(nn.Module):

@@ -317,3 +317,127 @@ def test_scroll_below_fold_and_disabled_gate_unlock() -> None:
         assert "below_fold_crash" in info_scroll.seeded_bugs_hit
     finally:
         env.close()
+
+
+def test_cli_doctor_json_reports_bundled_weights(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    res = subprocess.run(
+        [sys.executable, "-m", "feeler", "doctor", "--json"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    payload = json.loads(res.stdout)
+    assert payload["checkpoint"]["found"] is True
+    assert payload["checkpoint"]["path"].endswith("feeler_v2.pt")
+    assert payload["web"]["ready"] is True
+
+
+def test_cli_web_json_and_fail_on_findings_from_external_cwd(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    v1_html = """<!DOCTYPE html><html><body>
+      <button id="btn-boom">Boom</button>
+      <script>
+        document.getElementById('btn-boom').onclick = () => { throw new Error('cli boom'); };
+      </script>
+    </body></html>"""
+    v2_html = """<!DOCTYPE html><html><body>
+      <button id="btn-ok">OK</button>
+      <div id="out"></div>
+      <script>
+        document.getElementById('btn-ok').onclick = () => { document.getElementById('out').textContent = 'done'; };
+      </script>
+    </body></html>"""
+    app_dir = tmp_path / "site"
+    app_dir.mkdir()
+    (app_dir / "v1.html").write_text(v1_html, encoding="utf-8")
+    (app_dir / "v2.html").write_text(v2_html, encoding="utf-8")
+
+    out_v1 = tmp_path / "v1.json"
+    out_v2 = tmp_path / "v2.json"
+
+    server = LocalAppServer(app_dir)
+    server.start()
+    try:
+        r1 = subprocess.run(
+            [
+                sys.executable, "-m", "feeler", "web", server.url_for("v1"),
+                "--episodes", "1", "--steps", "5", "--settle-ms", "10",
+                "--out", str(out_v1), "--json", "--fail-on-findings",
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        r2 = subprocess.run(
+            [
+                sys.executable, "-m", "feeler", "web", server.url_for("v2"),
+                "--episodes", "1", "--steps", "5", "--settle-ms", "10",
+                "--out", str(out_v2), "--json", "--fail-on-findings",
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    finally:
+        server.stop()
+
+    assert r1.returncode == 1
+    rep1 = json.loads(r1.stdout)
+    assert rep1["findings_count"] == 1
+    assert rep1["checkpoint"].endswith("feeler_v2.pt")
+
+    assert r2.returncode == 0
+    rep2 = json.loads(r2.stdout)
+    assert rep2["findings_count"] == 0
+
+    # Compare v1 -> v2 (fixed, no regressions -> exit 0)
+    cmp_ok = subprocess.run(
+        [sys.executable, "-m", "feeler", "compare", str(out_v1), str(out_v2), "--json", "--fail-on-regressions"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cmp_ok.returncode == 0
+    diff_ok = json.loads(cmp_ok.stdout)
+    assert len(diff_ok["fixed"]) == 1
+    assert len(diff_ok["regressions"]) == 0
+
+    # Compare v2 -> v1 (regression introduced -> exit 1)
+    cmp_reg = subprocess.run(
+        [sys.executable, "-m", "feeler", "compare", str(out_v2), str(out_v1), "--json", "--fail-on-regressions"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cmp_reg.returncode == 1
+    diff_reg = json.loads(cmp_reg.stdout)
+    assert len(diff_reg["regressions"]) == 1
+
+
+def test_cli_compare_missing_file_returns_exit_2(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    res = subprocess.run(
+        [sys.executable, "-m", "feeler", "compare", str(tmp_path / "a.json"), str(tmp_path / "b.json"), "--json"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 2
+    assert "error" in json.loads(res.stdout)
