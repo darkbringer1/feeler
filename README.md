@@ -160,7 +160,11 @@ Two design choices make RL work on real UIs where naive agents collapse:
 ### Install the CLI
 
 ```bash
-# Install globally as a CLI tool (bundled 205 KB weights included)
+# macOS (Homebrew — includes bundled 205 KB weights + precompiled macOS AX bridge)
+brew install darkbringer1/tap/feeler
+feeler setup   # installs headless Chromium for web scanning (optional if Chrome is installed)
+
+# Or via uv from anywhere
 uv tool install git+https://github.com/darkbringer1/feeler
 
 # Or from a local clone
