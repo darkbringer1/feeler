@@ -52,9 +52,9 @@ Built a 145 KB zero-dependency Swift `AXUIElement` JSON-RPC bridge (`native/ratt
 
 ---
 
-## 4. Live Real-App Test: Glean for Mac (`com.dogukaank.glean`)
+## 4. Live Real-App Test: [Glean](https://glean.dogukaan.dev/?ref=rattle) for Mac ([App Store](https://apps.apple.com/app/id6795290477?ct=rattle-findings&mt=8))
 
-Ran the same 204 KB web-trained checkpoint via `rattle.scan_macos --pid <PID> --safe --verbose` against `/Applications/Glean.app` (a Designed-for-iPad iOS app running natively on Apple Silicon).
+Ran the same web-trained checkpoint via `rattle.scan_macos --pid <PID> --safe --verbose` against `/Applications/Glean.app` ([Glean](https://glean.dogukaan.dev/?ref=rattle), `com.dogukaank.glean`, Mac Catalyst on Apple Silicon).
 
 - **Execution:** 46 native actions in **8.03 seconds**, **26 unique UI states** explored across `Home`, `Bookmark Detail`, `Search`, `Capture`, `Unsorted`, and `Settings`.
 - **Safe-mode verified:** Zero destructive actions, zero deleted/hidden saves, zero external Safari launches or Apple Pay prompts.
@@ -66,7 +66,7 @@ Ran the same 204 KB web-trained checkpoint via `rattle.scan_macos --pid <PID> --
 
 ---
 
-## 5. Live Real-App Test: Glean for iOS (`com.dogukaank.glean`, `iPhone 17 Pro` Simulator)
+## 5. Live Real-App Test: [Glean](https://glean.dogukaan.dev/?ref=rattle) for iOS (`com.dogukaank.glean`, `iPhone 17 Pro` Simulator)
 
 Built an official Apple `XCUITest` (`XCUIApplication` + `Network.framework` `NWListener`) HTTP/JSON bridge (`native/rattle-ios/BridgeTests/RattleBridgeTests.swift`) and Python adapter (`rattle/ios_env.py`, `rattle/scan_ios.py`) sharing the exact same 28-feature vector.
 

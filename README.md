@@ -2,7 +2,7 @@
 
 # rattle
 
-**A 204 KB reinforcement-learning agent that shakes every handle in your UI to find real bugs.**
+**A 205 KB reinforcement-learning agent that shakes every handle in your UI to find real bugs.**
 
 No hand-written E2E scripts. No screenshots or vision models. No per-click LLM bills.
 
@@ -13,6 +13,8 @@ No hand-written E2E scripts. No screenshots or vision models. No per-click LLM b
 ![iOS XCUITest](https://img.shields.io/badge/iOS-XCUITest%20Simulator-6366f1?style=flat-square)
 ![Policy Size](https://img.shields.io/badge/policy-205%20KB%20(50K%20params)-10b981?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-20%20passing-22c55e?style=flat-square)
+
+<sub>Built by <a href="https://dogukaan.dev/">Doğukaan Kılıçarslan</a> · Field-tested live on <a href="https://glean.dogukaan.dev/?ref=rattle">Glean</a> (<a href="https://apps.apple.com/app/id6795290477?ct=rattle-readme&mt=8">App Store</a>)</sub>
 
 </div>
 
@@ -79,13 +81,13 @@ uv run python -m rattle.scan --url http://127.0.0.1:4174/editor --episodes 10 --
 uv run python -m rattle.scan --compare old.json new.json
 ```
 
-### 2. Real-world macOS & iOS: Glean (`com.dogukaank.glean`, SwiftUI)
+### 2. Real-world macOS & iOS: [Glean](https://glean.dogukaan.dev/?ref=rattle) (iPhone, iPad & Mac)
 
-Ran zero-shot with `--safe` mode (blocking destructive, billing, auth, restart, and external links) on both **Glean for Mac** (via our 145 KB Swift `AXUIElement` bridge) and **Glean for iOS** (via our official Apple `XCUITest` HTTP bridge on `iPhone 17 Pro` Simulator, iOS 27):
+**[Glean](https://glean.dogukaan.dev/?ref=rattle)** ([Download on the App Store](https://apps.apple.com/app/id6795290477?ct=rattle-readme&mt=8)) is an independent SwiftUI visual-memory & bookmark app for iPhone, iPad, and Mac — save any reel, video, article, or link and find it later by what it was about. We ran `rattle` zero-shot with `--safe` mode (blocking destructive, billing, auth, restart, and external links) against real production builds of **Glean for Mac** (Mac Catalyst via our 145 KB Swift `AXUIElement` bridge) and **Glean for iOS** (via our official Apple `XCUITest` HTTP bridge on `iPhone 17 Pro` Simulator, iOS 27):
 
 | Platform | Adapter | Run | Coverage | Real UI findings surfaced zero-shot |
 | --- | --- | --- | --- | --- |
-| **macOS** (iPad-on-Mac) | `native/rattle-ax` (`AXUIElement`) | 40–46 actions in **7–8s** | Up to **26 unique states** across all 5 tabs, `More` menu (`Bu aygıtta özetle`, `Sayfayı Glean'de oku`), and `Search` | Caught dead iOS-on-Mac `Dismiss keyboard` (`glean.keyboard.dismiss`); `Kapat` on Reader sheet reproducibly needed 5 clicks to dismiss; focusing `Search` field hid tab/cancel controls from AX (`elems: 6 → 1`) |
+| **macOS** (Mac Catalyst) | `native/rattle-ax` (`AXUIElement`) | 40–46 actions in **7–8s** | Up to **26 unique states** across all 5 tabs, `More` menu (`Bu aygıtta özetle`, `Sayfayı Glean'de oku`), and `Search` | Caught dead iOS-on-Mac `Dismiss keyboard` (`glean.keyboard.dismiss`); `Kapat` on Reader sheet reproducibly needed 5 clicks to dismiss; focusing `Search` field hid tab/cancel controls from AX (`elems: 6 → 1`) |
 | **iOS Simulator** (`iPhone 17 Pro`, Reduce Motion) | `native/rattle-ios` (`XCUITest`) | 40 taps in **52.7s** (`1.31s/tap`) | **29 unique states** (**72.5% novelty**) across `Explore`, `See all`, `Capture` (`Paste`), `Settings` (themes, tiers, paywall, `English`↔`Türkçe`), `Unsorted`, `More` → `Read page in Glean` → `Close` | Reproduced `Bu kaydı incelendi olarak işaretle` and `Refresh subscription` (`arrow.clockwise`) no-ops; surfaced mixed TR/EN UI (`Unsorted` vs `Ayrılmamış` + untranslated tabs/buttons) after toggling language and tapping `Sonra`/`Later`; zero crashes |
 
 ```bash
@@ -238,3 +240,13 @@ rattle/
 - [x] Official Apple XCUITest (`XCUIApplication`) iOS Simulator HTTP bridge — verified zero-shot on Glean iOS (`iPhone 17 Pro`, 16 unique screens in 20 taps, 80% novelty)
 - [x] v2 edge-case upgrade: learned `WAIT` & `SCROLL_DOWN` actions, `is_loading` detection across Web/macOS/iOS, infinite-spinner hang detection, disabled-gate & menu training (`32/34` bugs, `5.20` bugs/ep greedy across 5 unseen apps)
 - [ ] Optional on-device CoreML / ONNX export for running the 205 KB policy directly inside Xcode UI tests without Python
+
+---
+
+## Built by Doğukaan Kılıçarslan
+
+Independent iOS & macOS developer building small, focused tools and apps — **[dogukaan.dev](https://dogukaan.dev/)** · **[X](https://x.com/dogukaank_)** · **[LinkedIn](https://www.linkedin.com/in/dogukaan-kilicarslan)** · **[GitHub](https://github.com/darkbringer1)**
+
+- **[Glean](https://glean.dogukaan.dev/?ref=rattle)** ([App Store](https://apps.apple.com/app/id6795290477?ct=rattle-readme&mt=8)) — Save any reel, video, article, or link from any app and find it later by what it was about *(iPhone, iPad & Mac · free for 100 saves)*.
+- **[Zerre](https://zerre.dogukaan.dev/)** — A tiny pixel companion for your Mac that reacts to your coding agent & commits, keeps your notes, and sits beside you in focus blocks.
+- **[MenuUtils](https://menuutils.dogukaan.dev/)** — A modular menu-bar toolkit for macOS.
