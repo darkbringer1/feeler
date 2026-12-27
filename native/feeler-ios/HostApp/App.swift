@@ -1,10 +1,10 @@
 import SwiftUI
 
 @main
-struct RattleHostApp: App {
+struct FeelerHostApp: App {
     var body: some Scene {
         WindowGroup {
-            Text("Rattle iOS Test Runner Host")
+            Text("Feeler iOS Test Runner Host")
         }
     }
 }

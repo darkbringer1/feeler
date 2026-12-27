@@ -5,7 +5,7 @@ import Foundation
 // Persistent line-delimited JSON-RPC bridge for macOS AXUIElement inspection and actions.
 // Protocol (stdin -> stdout):
 //   {"cmd":"snapshot","pid":12345}
-//   {"cmd":"act","idx":2,"value":"rattle-test"}
+//   {"cmd":"act","idx":2,"value":"feeler-test"}
 //   {"cmd":"quit"}
 
 struct AXNodeInfo: Encodable {
@@ -331,11 +331,11 @@ final class AXSession {
             } else if ph.contains("amount") || ph.contains("budget") || ph.contains("limit") || ph.contains("qty") {
                 val = "250"
             } else if ph.contains("url") || ph.contains("http") || ph.contains("webhook") {
-                val = "https://hooks.example.test/rattle"
-            } else if info.value == "rattle-test" {
-                val = "rattle-alt"
+                val = "https://hooks.example.test/feeler"
+            } else if info.value == "feeler-test" {
+                val = "feeler-alt"
             } else {
-                val = "rattle-test"
+                val = "feeler-test"
             }
 
             AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)

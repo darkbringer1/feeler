@@ -2,8 +2,8 @@ import Foundation
 import Network
 import XCTest
 
-// Official Apple XCUITest HTTP/JSON bridge for rattle iOS Simulator exploration.
-// Configure via TEST_RUNNER_RATTLE_BUNDLE_ID and TEST_RUNNER_RATTLE_PORT.
+// Official Apple XCUITest HTTP/JSON bridge for feeler iOS Simulator exploration.
+// Configure via TEST_RUNNER_FEELER_BUNDLE_ID and TEST_RUNNER_FEELER_PORT.
 // Endpoints:
 //   GET  /health
 //   GET  /snapshot
@@ -53,7 +53,7 @@ struct IOSActResponse: Encodable {
     let error: String?
 }
 
-final class RattleBridgeTests: XCTestCase {
+final class FeelerBridgeTests: XCTestCase {
     private var targetApp: XCUIApplication!
     private var lastCoords: [(x: CGFloat, y: CGFloat, info: IOSNodeInfo)] = []
     private let encoder = JSONEncoder()
@@ -64,9 +64,9 @@ final class RattleBridgeTests: XCTestCase {
 
     func testServeBridge() throws {
         let env = ProcessInfo.processInfo.environment
-        let bundleId = env["RATTLE_BUNDLE_ID"] ?? "com.apple.Preferences"
-        let portNum = UInt16(env["RATTLE_PORT"] ?? "19876") ?? 19876
-        let relaunchOnStart = (env["RATTLE_RELAUNCH"] ?? "0") == "1"
+        let bundleId = env["FEELER_BUNDLE_ID"] ?? "com.apple.Preferences"
+        let portNum = UInt16(env["FEELER_PORT"] ?? "19876") ?? 19876
+        let relaunchOnStart = (env["FEELER_RELAUNCH"] ?? "0") == "1"
 
         targetApp = XCUIApplication(bundleIdentifier: bundleId)
         if relaunchOnStart {
@@ -76,8 +76,8 @@ final class RattleBridgeTests: XCTestCase {
             targetApp.activate()
         }
 
-        let doneExp = expectation(description: "rattle_ios_bridge_done")
-        let queue = DispatchQueue(label: "com.rattle.ios.http")
+        let doneExp = expectation(description: "feeler_ios_bridge_done")
+        let queue = DispatchQueue(label: "com.feeler.ios.http")
         let listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: portNum)!)
 
         listener.newConnectionHandler = { [weak self] conn in
@@ -349,11 +349,11 @@ final class RattleBridgeTests: XCTestCase {
             } else if ph.contains("amount") || ph.contains("budget") || ph.contains("limit") {
                 val = "250"
             } else if ph.contains("url") || ph.contains("http") || ph.contains("link") {
-                val = "https://example.test/rattle"
-            } else if target.info.value == "rattle-test" {
-                val = "rattle-alt"
+                val = "https://example.test/feeler"
+            } else if target.info.value == "feeler-test" {
+                val = "feeler-alt"
             } else {
-                val = "rattle-test"
+                val = "feeler-test"
             }
 
             coord.tap()

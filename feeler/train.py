@@ -1,4 +1,4 @@
-"""PPO trainer for the rattle UI exploratory bug-hunter."""
+"""PPO trainer for the feeler UI exploratory bug-hunter."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from rattle.env import FEATURE_DIM, PlaywrightUIEnv
-from rattle.policy import CandidateScorerPolicy
+from feeler.env import FEATURE_DIM, PlaywrightUIEnv
+from feeler.policy import CandidateScorerPolicy
 
 
 def compute_gae(
@@ -46,7 +46,7 @@ def train(
     ent_coef: float = 0.025,
     vf_coef: float = 0.5,
     seed: int = 42,
-    save_path: Path = Path("checkpoints/rattle_ppo.pt"),
+    save_path: Path = Path("checkpoints/feeler_ppo.pt"),
 ) -> CandidateScorerPolicy:
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -60,7 +60,7 @@ def train(
     save_path.parent.mkdir(parents=True, exist_ok=True)
 
     param_count = sum(p.numel() for p in policy.parameters())
-    print(f"[rattle] training PPO on '{app_name}' | params={param_count:,} | episodes={episodes} x {steps_per_episode} steps")
+    print(f"[feeler] training PPO on '{app_name}' | params={param_count:,} | episodes={episodes} x {steps_per_episode} steps")
 
     t0 = time.time()
     recent_rewards: list[float] = []
@@ -173,7 +173,7 @@ def train(
             },
             save_path,
         )
-        print(f"[rattle] saved checkpoint -> {save_path} ({save_path.stat().st_size / 1024:.1f} KB)")
+        print(f"[feeler] saved checkpoint -> {save_path} ({save_path.stat().st_size / 1024:.1f} KB)")
     finally:
         env.close()
 
@@ -181,14 +181,14 @@ def train(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train rattle PPO UI explorer")
+    parser = argparse.ArgumentParser(description="Train feeler PPO UI explorer")
     parser.add_argument("--app", default="shop", help="App name under apps/ (default: shop)")
     parser.add_argument("--episodes", type=int, default=120)
     parser.add_argument("--steps", type=int, default=60)
     parser.add_argument("--batch-episodes", type=int, default=6)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--save", type=Path, default=Path("checkpoints/rattle_ppo.pt"))
+    parser.add_argument("--save", type=Path, default=Path("checkpoints/feeler_ppo.pt"))
     args = parser.parse_args()
 
     train(

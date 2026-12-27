@@ -1,4 +1,4 @@
-"""Head-to-head benchmark across held-out apps: Random Monkey vs Least-Clicked vs Rattle PPO."""
+"""Head-to-head benchmark across held-out apps: Random Monkey vs Least-Clicked vs Feeler PPO."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from typing import Callable
 import numpy as np
 import torch
 
-from rattle.env import FEATURE_DIM, PlaywrightUIEnv
-from rattle.policy import CandidateScorerPolicy
+from feeler.env import FEATURE_DIM, PlaywrightUIEnv
+from feeler.policy import CandidateScorerPolicy
 
 ALL_BENCHMARK_APPS = ("shop", "tasks", "crm", "banking", "async_app")
 EXPECTED_BUG_COUNTS = {"shop": 8, "tasks": 6, "crm": 7, "banking": 7, "async_app": 6}
@@ -164,7 +164,7 @@ def print_table(summaries: list[EvalSummary]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate rattle baselines and PPO checkpoint")
+    parser = argparse.ArgumentParser(description="Evaluate feeler baselines and PPO checkpoint")
     parser.add_argument(
         "--app",
         default="all",
@@ -198,14 +198,14 @@ def main() -> None:
         if policy is not None:
             torch.manual_seed(args.seed)
             summaries.append(
-                evaluate_agent("Rattle PPO (t=1.0)", _make_ppo_agent(policy, temperature=1.0), app, args.episodes, args.steps)
+                evaluate_agent("Feeler PPO (t=1.0)", _make_ppo_agent(policy, temperature=1.0), app, args.episodes, args.steps)
             )
             torch.manual_seed(args.seed)
             summaries.append(
-                evaluate_agent("Rattle PPO (t=0.5)", _make_ppo_agent(policy, temperature=0.5), app, args.episodes, args.steps)
+                evaluate_agent("Feeler PPO (t=0.5)", _make_ppo_agent(policy, temperature=0.5), app, args.episodes, args.steps)
             )
             summaries.append(
-                evaluate_agent("Rattle PPO (greedy)", _make_ppo_agent(policy, deterministic=True), app, args.episodes, args.steps)
+                evaluate_agent("Feeler PPO (greedy)", _make_ppo_agent(policy, deterministic=True), app, args.episodes, args.steps)
             )
 
     print_table(summaries)

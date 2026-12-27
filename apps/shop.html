@@ -35,8 +35,8 @@
 
   <script>
     // Ground-truth bug tracker used ONLY by the benchmark evaluator, never by the RL policy.
-    window.__rattle_bugs = new Set();
-    function markBug(id) { window.__rattle_bugs.add(id); }
+    window.__feeler_bugs = new Set();
+    function markBug(id) { window.__feeler_bugs.add(id); }
 
     const PRODUCTS = [
       { id: 'p1', name: 'Desk Lamp', status: 'active', cents: 4200 },

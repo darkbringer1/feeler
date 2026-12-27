@@ -1,4 +1,4 @@
-"""Live iOS Simulator exploratory scanner using web-trained rattle PPO over XCUITest."""
+"""Live iOS Simulator exploratory scanner using web-trained feeler PPO over XCUITest."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from rattle.env import FEATURE_DIM
-from rattle.ios_env import IOSSimulatorEnv
-from rattle.policy import CandidateScorerPolicy
-from rattle.scan import Finding, print_report
+from feeler.env import FEATURE_DIM
+from feeler.ios_env import IOSSimulatorEnv
+from feeler.policy import CandidateScorerPolicy
+from feeler.scan import Finding, print_report
 
 
 def _classify(sig: str) -> str:
@@ -28,7 +28,7 @@ def _classify(sig: str) -> str:
 def scan_ios(
     bundle_id: str,
     udid: str,
-    checkpoint: Path | None = Path("checkpoints/rattle_proc_ppo.pt"),
+    checkpoint: Path | None = Path("checkpoints/feeler_proc_ppo.pt"),
     episodes: int = 1,
     steps: int = 45,
     temperature: float = 0.7,
@@ -134,10 +134,10 @@ def scan_ios(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run rattle PPO on an iOS Simulator app via XCUITest")
+    parser = argparse.ArgumentParser(description="Run feeler PPO on an iOS Simulator app via XCUITest")
     parser.add_argument("--bundle-id", required=True, help="Target iOS app bundle ID (e.g. com.dogukaank.glean)")
     parser.add_argument("--udid", required=True, help="Booted iOS Simulator UDID")
-    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/rattle_proc_ppo.pt"))
+    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/feeler_proc_ppo.pt"))
     parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument("--steps", type=int, default=45)
     parser.add_argument("--temperature", type=float, default=0.7)

@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 from torch.distributions import Categorical
 
-from rattle.env import FEATURE_DIM
+from feeler.env import FEATURE_DIM
 
 
 class CandidateScorerPolicy(nn.Module):

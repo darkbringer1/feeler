@@ -9,7 +9,7 @@ import SwiftUI
 //   5. danger_wipe_crash     - Settings -> Danger Zone sheet -> Check "Confirm wipe" -> Confirm Wipe -> fatalError() (real SIGTRAP crash!)
 
 func logBug(_ id: String, errorMsg: String? = nil) {
-    let line = "[RATTLE_BUG] \(id)\n"
+    let line = "[FEELER_BUG] \(id)\n"
     FileHandle.standardError.write(Data(line.utf8))
     if let errorMsg {
         let err = "[RUNTIME_ERROR] \(errorMsg)\n"

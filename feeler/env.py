@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import numpy as np
 from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 
-from rattle.server import LocalAppServer
+from feeler.server import LocalAppServer
 
 FEATURE_DIM = 32
 MAX_ELEMENTS = 96
@@ -121,10 +121,10 @@ _EXTRACT_JS = """
   }
 
   const elements = [];
-  document.querySelectorAll('[data-rattle-idx]').forEach(el => el.removeAttribute('data-rattle-idx'));
+  document.querySelectorAll('[data-feeler-idx]').forEach(el => el.removeAttribute('data-feeler-idx'));
   for (let i = 0; i < visibleNodes.length; i++) {
     const { el, r } = visibleNodes[i];
-    el.setAttribute('data-rattle-idx', String(i));
+    el.setAttribute('data-feeler-idx', String(i));
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute('type') || '').toLowerCase();
     const roleAttr = (el.getAttribute('role') || '').toLowerCase();
@@ -230,12 +230,12 @@ _EXTRACT_JS = """
 
 _ACT_JS = """
 ({ idx, role, inputType, placeholder, currentValue, fillCount }) => {
-  const el = document.querySelector(`[data-rattle-idx="${idx}"]`);
+  const el = document.querySelector(`[data-feeler-idx="${idx}"]`);
   if (!el) return { ok: false, reason: 'missing' };
 
   if (role === 'text_input') {
     const ph = (placeholder || '').toLowerCase();
-    let val = 'rattle-test';
+    let val = 'feeler-test';
     if (fillCount >= 1) {
       // On repeat fills, fuzz edge-case values (negative numbers, special chars) to surface validation bugs.
       if (inputType === 'number' || ph.includes('amount') || ph.includes('budget') || ph.includes('limit')) {
@@ -243,14 +243,14 @@ _ACT_JS = """
       } else if (inputType === 'email' || ph.includes('email')) {
         val = 'edge+test@example.test';
       } else {
-        val = 'rattle-alt';
+        val = 'feeler-alt';
       }
     } else if (inputType === 'email' || ph.includes('email')) {
       val = 'alex@example.test';
     } else if (inputType === 'number' || ph.includes('amount') || ph.includes('budget') || ph.includes('limit')) {
       val = '250';
     } else if (inputType === 'url' || ph.includes('http') || ph.includes('url') || ph.includes('webhook')) {
-      val = 'https://hooks.example.test/rattle';
+      val = 'https://hooks.example.test/feeler';
     } else if (ph.includes('coupon') || ph.includes('code') || ph.includes('promo')) {
       val = 'SAVE20';
     } else if (ph.includes('address')) {
@@ -597,7 +597,7 @@ class PlaywrightUIEnv:
 
     def seeded_bugs_hit(self) -> set[str]:
         """Ground-truth benchmark metric ONLY — never fed to the policy or reward."""
-        bugs = self._page.evaluate("() => Array.from(window.__rattle_bugs || [])")
+        bugs = self._page.evaluate("() => Array.from(window.__feeler_bugs || [])")
         return set(bugs)
 
     def step(self, action_idx: int) -> tuple[np.ndarray, np.ndarray, float, bool, StepInfo]:

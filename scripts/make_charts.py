@@ -96,8 +96,8 @@ def make_benchmark_svg() -> str:
     agents = [
         ("Random Monkey", 29, 2.28, 31.7, "#64748b"),
         ("Least-Clicked", 30, 4.38, 28.2, "#38bdf8"),
-        ("Rattle PPO (t=1.0)", 32, 4.92, 19.4, "#34d399"),
-        ("Rattle PPO (greedy)", 26, 5.20, 11.8, "#a78bfa"),
+        ("Feeler PPO (t=1.0)", 32, 4.92, 19.4, "#34d399"),
+        ("Feeler PPO (greedy)", 26, 5.20, 11.8, "#a78bfa"),
     ]
 
     panels: list[str] = []
@@ -150,7 +150,7 @@ def make_benchmark_svg() -> str:
             f'<rect x="{p3_x}" y="{y + 7}" width="{bw:.1f}" height="14" rx="4" fill="{color}"/>'
         )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="Rattle v2 zero-shot benchmark across 5 unseen apps">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="Feeler v2 zero-shot benchmark across 5 unseen apps">
   <defs>
     <style>
       text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }}
@@ -214,7 +214,7 @@ def make_training_svg() -> str:
             f'<text x="{xx:.1f}" y="{bottom + 20}" fill="#94a3b8" font-size="11" text-anchor="middle">ep {ep}</text>'
         )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="Rattle v2 700-episode procedural PPO learning curve">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="Feeler v2 700-episode procedural PPO learning curve">
   <defs>
     <linearGradient id="rewFill" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#34d399" stop-opacity="0.22"/>

@@ -1,4 +1,4 @@
-"""Live macOS AXUIElement integration tests for rattle's native adapter."""
+"""Live macOS AXUIElement integration tests for feeler's native adapter."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-from rattle.env import FEATURE_DIM, MAX_ELEMENTS
-from rattle.macos_env import MacOSAXEnv, ensure_native_binaries
+from feeler.env import FEATURE_DIM, MAX_ELEMENTS
+from feeler.macos_env import MacOSAXEnv, ensure_native_binaries
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="macOS Accessibility tests require darwin")
 

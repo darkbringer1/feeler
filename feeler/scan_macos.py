@@ -1,4 +1,4 @@
-"""Native macOS zero-shot scanner & benchmark using web-trained rattle PPO over AXUIElement."""
+"""Native macOS zero-shot scanner & benchmark using web-trained feeler PPO over AXUIElement."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from rattle.env import FEATURE_DIM
-from rattle.macos_env import MacOSAXEnv, ensure_native_binaries
-from rattle.policy import CandidateScorerPolicy
-from rattle.scan import Finding, print_report
+from feeler.env import FEATURE_DIM
+from feeler.macos_env import MacOSAXEnv, ensure_native_binaries
+from feeler.policy import CandidateScorerPolicy
+from feeler.scan import Finding, print_report
 
 
 def _classify_native(sig: str) -> str:
@@ -119,7 +119,7 @@ def benchmark_macos_demo(
 def scan_macos(
     app_cmd: list[str] | None = None,
     pid: int | None = None,
-    checkpoint: Path | None = Path("checkpoints/rattle_proc_ppo.pt"),
+    checkpoint: Path | None = Path("checkpoints/feeler_proc_ppo.pt"),
     episodes: int = 3,
     steps: int = 45,
     temperature: float = 0.8,
@@ -209,14 +209,14 @@ def scan_macos(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run rattle on native macOS apps via AXUIElement")
+    parser = argparse.ArgumentParser(description="Run feeler on native macOS apps via AXUIElement")
     parser.add_argument("--benchmark", action="store_true", help="Benchmark Random vs Least-Clicked vs Web PPO on LedgerMac")
     parser.add_argument("--app-cmd", type=str, default=None, help="Command to launch target macOS app")
     parser.add_argument("--pid", type=int, default=None, help="Attach to running macOS app PID")
     parser.add_argument("--safe", action="store_true", help="Block destructive/auth/billing/external controls")
     parser.add_argument("--dry-run", action="store_true", help="Only print AX snapshot without clicking")
     parser.add_argument("--verbose", action="store_true", help="Print every action and state transition live")
-    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/rattle_proc_ppo.pt"))
+    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/feeler_proc_ppo.pt"))
     parser.add_argument("--episodes", type=int, default=5)
     parser.add_argument("--steps", type=int, default=45)
     parser.add_argument("--temperature", type=float, default=0.8)

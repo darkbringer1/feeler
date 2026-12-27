@@ -11,8 +11,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from rattle.env import FEATURE_DIM, PlaywrightUIEnv
-from rattle.policy import CandidateScorerPolicy
+from feeler.env import FEATURE_DIM, PlaywrightUIEnv
+from feeler.policy import CandidateScorerPolicy
 
 
 @dataclass
@@ -137,7 +137,7 @@ def scan_url(
 
 def print_report(report: dict) -> None:
     print()
-    print(f"=== rattle scan: {report['label']} ===")
+    print(f"=== feeler scan: {report['label']} ===")
     print(
         f"URL: {report['url']} | steps={report['total_steps']} in {report['elapsed_seconds']}s | "
         f"mean_states={report['mean_unique_states']} | unique_findings={report['findings_count']}"
@@ -172,7 +172,7 @@ def compare_reports(old_report: dict, new_report: dict) -> dict:
 
 def print_diff(diff: dict) -> None:
     print()
-    print(f"=== rattle diff: {diff['old_label']} -> {diff['new_label']} ===")
+    print(f"=== feeler diff: {diff['old_label']} -> {diff['new_label']} ===")
     print(
         f"Old findings: {diff['old_count']} | New findings: {diff['new_count']} | "
         f"Fixed: {len(diff['fixed'])} | Persisting: {len(diff['persisting'])} | Regressions: {len(diff['regressions'])}"
@@ -194,9 +194,9 @@ def print_diff(diff: dict) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Scan a live URL with rattle PPO or diff two scan reports")
+    parser = argparse.ArgumentParser(description="Scan a live URL with feeler PPO or diff two scan reports")
     parser.add_argument("--url", type=str, default=None, help="Target URL to scan (e.g. http://localhost:5173)")
-    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/rattle_proc_ppo.pt"))
+    parser.add_argument("--checkpoint", type=Path, default=Path("checkpoints/feeler_proc_ppo.pt"))
     parser.add_argument("--random", action="store_true", help="Use random baseline instead of checkpoint")
     parser.add_argument("--episodes", type=int, default=5)
     parser.add_argument("--steps", type=int, default=60)
@@ -234,7 +234,7 @@ def main() -> None:
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        print(f"\n[rattle] saved report -> {args.out}")
+        print(f"\n[feeler] saved report -> {args.out}")
 
 
 if __name__ == "__main__":

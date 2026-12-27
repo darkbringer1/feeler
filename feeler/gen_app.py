@@ -375,8 +375,8 @@ def generate_procedural_app(seed: int) -> tuple[str, list[str]]:
   <main id="app"></main>
   <div id="overlay"></div>
   <script>
-    window.__rattle_bugs = new Set();
-    function markBug(id) {{ if (id) window.__rattle_bugs.add(id); }}
+    window.__feeler_bugs = new Set();
+    function markBug(id) {{ if (id) window.__feeler_bugs.add(id); }}
 
     const SPEC = {spec_json};
     const state = {{

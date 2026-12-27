@@ -8,7 +8,7 @@ import re
 import threading
 from pathlib import Path
 
-from rattle.gen_app import generate_procedural_app
+from feeler.gen_app import generate_procedural_app
 
 
 class _AppHandler(http.server.SimpleHTTPRequestHandler):

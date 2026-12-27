@@ -1,4 +1,4 @@
-"""Unit and Playwright integration test suite for rattle."""
+"""Unit and Playwright integration test suite for feeler."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 import torch
 
-from rattle.env import FEATURE_DIM, MAX_ELEMENTS, PlaywrightUIEnv
-from rattle.eval import ALL_BENCHMARK_APPS
-from rattle.gen_app import generate_procedural_app
-from rattle.policy import CandidateScorerPolicy
-from rattle.scan import compare_reports, scan_url
-from rattle.server import LocalAppServer
-from rattle.train import compute_gae
+from feeler.env import FEATURE_DIM, MAX_ELEMENTS, PlaywrightUIEnv
+from feeler.eval import ALL_BENCHMARK_APPS
+from feeler.gen_app import generate_procedural_app
+from feeler.policy import CandidateScorerPolicy
+from feeler.scan import compare_reports, scan_url
+from feeler.server import LocalAppServer
+from feeler.train import compute_gae
 
 
 def _click_by_label(env: PlaywrightUIEnv, substr: str):

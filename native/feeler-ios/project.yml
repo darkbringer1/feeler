@@ -1,6 +1,6 @@
-name: RattleIOSRunner
+name: FeelerIOSRunner
 options:
-  bundleIdPrefix: com.rattle.ios
+  bundleIdPrefix: com.feeler.ios
   deploymentTarget:
     iOS: "17.0"
 settings:
@@ -10,33 +10,33 @@ settings:
     CODE_SIGNING_REQUIRED: "NO"
     GENERATE_INFOPLIST_FILE: "YES"
 targets:
-  RattleHost:
+  FeelerHost:
     type: application
     platform: iOS
     sources:
       - HostApp
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.rattle.ios.host
+        PRODUCT_BUNDLE_IDENTIFIER: com.feeler.ios.host
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
-  RattleIOSBridge:
+  FeelerIOSBridge:
     type: bundle.ui-testing
     platform: iOS
     sources:
       - BridgeTests
     dependencies:
-      - target: RattleHost
+      - target: FeelerHost
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.rattle.ios.bridge
-        TEST_TARGET_NAME: RattleHost
+        PRODUCT_BUNDLE_IDENTIFIER: com.feeler.ios.bridge
+        TEST_TARGET_NAME: FeelerHost
 schemes:
-  RattleIOSBridge:
+  FeelerIOSBridge:
     build:
       targets:
-        RattleHost: all
-        RattleIOSBridge: [test]
+        FeelerHost: all
+        FeelerIOSBridge: [test]
     test:
       targets:
-        - RattleIOSBridge
+        - FeelerIOSBridge
