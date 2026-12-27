@@ -43,8 +43,18 @@ def _repo_root() -> Path:
 
 def ensure_native_binaries(repo_root: Path | None = None) -> tuple[Path, Path]:
     """Compile native/bin/feeler-ax and native/bin/LedgerMac if missing or stale."""
+    import os
+
     root = repo_root or _repo_root()
     bin_dir = root / "native" / "bin"
+    if not bin_dir.exists() and not os.access(root / "native", os.W_OK):
+        bin_dir = Path.home() / ".cache" / "feeler" / "bin"
+    elif bin_dir.exists() and not os.access(bin_dir, os.W_OK):
+        ax_pre = bin_dir / "feeler-ax"
+        demo_pre = bin_dir / "LedgerMac"
+        if ax_pre.exists():
+            return ax_pre, demo_pre
+        bin_dir = Path.home() / ".cache" / "feeler" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
 
     ax_src = root / "native" / "feeler-ax" / "main.swift"

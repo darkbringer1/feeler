@@ -67,7 +67,12 @@ class IOSSimulatorEnv:
             self._enable_reduce_motion()
 
         self._proj = ensure_ios_runner_project()
-        self._dd = derived_data or (_repo_root() / "native" / "feeler-ios" / ".derived")
+        import os
+
+        default_dd = _repo_root() / "native" / "feeler-ios" / ".derived"
+        if not os.access(_repo_root() / "native" / "feeler-ios", os.W_OK):
+            default_dd = Path.home() / ".cache" / "feeler" / "ios-derived"
+        self._dd = derived_data or default_dd
 
         self._xcode_proc: subprocess.Popen[str] | None = None
         self._start_bridge()

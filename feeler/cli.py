@@ -63,6 +63,11 @@ def _list_booted_simulators() -> list[dict[str, str]]:
     return out
 
 
+def _cmd_setup(args: argparse.Namespace) -> int:
+    res = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=False)
+    return int(res.returncode)
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     ckpt = default_checkpoint_path()
     playwright_ok = False
@@ -370,6 +375,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc = sub.add_parser("doctor", help="Check bundled weights, Playwright, macOS AX, and booted iOS simulators")
     p_doc.add_argument("--json", action="store_true", help="Emit pure JSON to stdout")
     p_doc.set_defaults(handler=_cmd_doctor)
+
+    # setup
+    p_setup = sub.add_parser("setup", help="Install Playwright headless Chromium for web scanning")
+    p_setup.set_defaults(handler=_cmd_setup)
 
     # web (alias: scan)
     p_web = sub.add_parser("web", aliases=["scan"], help="Explore a live web URL with headless Chromium")
